@@ -6,10 +6,22 @@ using Prdb.Fab.Infrastructure.Persistence;
 
 namespace Prdb.Fab.Infrastructure.Sync;
 
-/// <summary>Account restrictions observed at prdb, never an Ignore write path.</summary>
+/// <summary>
+/// The account's Ignored Sites as they are known here: read from prdb's change
+/// feed, and projected from a person's own act once prdb accepted it (ADR 0070).
+/// </summary>
 public sealed class IgnoredSites(FabDbContext context)
 {
-    public const string Explanation = "This Site is ignored in your prdb account. Unignore it in prdb before adding a Favourite or Wanted Video.";
+    public const string Explanation = "This Site is ignored in your prdb account. Unignore it before adding a Favourite or Wanted Video.";
+
+    /// <summary>
+    /// The Ignored Sites by the id the Catalogue has for them, to be composed
+    /// into a query over what belongs to a Site.
+    /// </summary>
+    public static IQueryable<long> LocalIds(FabDbContext context) =>
+        context.IgnoredSites
+            .Where(row => row.Ignored)
+            .Join(context.CatalogueSites, row => row.SitePrdbId, site => site.PrdbId, (_, site) => site.Id);
 
     public async Task<bool> RestrictsAsync(AccountPreferenceKind kind, Guid entityId, CancellationToken token)
     {
@@ -33,6 +45,22 @@ public sealed class IgnoredSites(FabDbContext context)
         return siteId is { } id && await RejectsSiteFeedAsync(id, stamp, token);
     }
 
+    /// <summary>What a person just told prdb, and prdb accepted.</summary>
+    /// <remarks>
+    /// It keeps the stamp already held rather than taking one off this
+    /// machine's clock. prdb answers this write without saying when it
+    /// happened, and a stamp from a clock running ahead would make the feed's
+    /// next, true answer look like a stale one.
+    /// </remarks>
+    public async Task AcceptAsync(Guid siteId, bool ignored, CancellationToken token)
+    {
+        var stamp = await context.IgnoredSites
+            .Where(s => s.SitePrdbId == siteId)
+            .Select(s => (DateTimeOffset?)s.UpdatedAtUtc)
+            .SingleOrDefaultAsync(token);
+        await ApplyAsync(siteId, ignored, stamp ?? DateTimeOffset.UnixEpoch, token);
+    }
+
     public async Task ApplyAsync(Guid siteId, bool ignored, DateTimeOffset stamp, CancellationToken token)
     {
         var row = await context.IgnoredSites.AsTracking().SingleOrDefaultAsync(s => s.SitePrdbId == siteId, token);
@@ -42,10 +70,27 @@ public sealed class IgnoredSites(FabDbContext context)
             row = new IgnoredSiteRow { SitePrdbId = siteId };
             context.IgnoredSites.Add(row);
         }
+        var lifted = row.Ignored && !ignored;
         row.Ignored = ignored;
         row.UpdatedAtUtc = stamp;
         await context.SaveChangesAsync(token);
         if (ignored) await ReconcileAsync(siteId, token);
+        else if (lifted) await ForgetRefusedIntentAsync(siteId, token);
+    }
+
+    /// <summary>
+    /// Drops the intent the restriction refused. It is not taken up again, so
+    /// all it would do is go on saying that a Site is ignored which is not.
+    /// </summary>
+    private async Task ForgetRefusedIntentAsync(Guid siteId, CancellationToken token)
+    {
+        var videos = context.CatalogueVideos
+            .Where(v => v.Site != null && v.Site.PrdbId == siteId)
+            .Select(v => v.PrdbId);
+        await context.AccountPreferenceWrites.Where(w => w.Desired && w.Blocked &&
+            ((w.Kind == AccountPreferenceKind.FavouriteSite && w.EntityId == siteId) ||
+             (w.Kind == AccountPreferenceKind.WantedVideo && videos.Contains(w.EntityId))))
+            .ExecuteDeleteAsync(token);
     }
 
     /// <summary>Idempotent removal of intent; held content and manual Downloads survive.</summary>

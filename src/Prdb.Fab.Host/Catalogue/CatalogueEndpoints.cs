@@ -132,6 +132,7 @@ public static class CatalogueEndpoints
         MapPreference(group, "/wanted/{prdbId:guid}", AccountPreferenceKind.WantedVideo);
         MapPreference(group, "/actors/{prdbId:guid}/favourite", AccountPreferenceKind.FavouriteActor);
         MapPreference(group, "/sites/{prdbId:guid}/favourite", AccountPreferenceKind.FavouriteSite);
+        MapPreference(group, "/sites/{prdbId:guid}/ignored", AccountPreferenceKind.IgnoredSite);
         group.MapPost("/videos/{prdbId:guid}/download-best", async Task<Results<Ok<DownloadVerdict>, NotFound>> (
             Guid prdbId,
             PersonDownloads downloads,
@@ -148,7 +149,7 @@ public static class CatalogueEndpoints
             int page = 1,
             string? scope = null,
             bool held = false) =>
-            TypedResults.Ok(await browse.SitesAsync(search, page, ScopeOf(scope), held, cancellationToken)));
+            TypedResults.Ok(await browse.SitesAsync(search, page, SiteScopeOf(scope), held, cancellationToken)));
 
         group.MapGet("/sites/{prdbId:guid}", ReadSiteAsync);
 
@@ -172,6 +173,12 @@ public static class CatalogueEndpoints
                 : TypedResults.Ok(answer);
         });
     }
+
+    /// <summary>Only a Site can be ignored, so only the Sites have that third list.</summary>
+    private static CatalogueScope SiteScopeOf(string? scope) =>
+        string.Equals(scope, "ignored", StringComparison.OrdinalIgnoreCase)
+            ? CatalogueScope.Ignored
+            : ScopeOf(scope);
 
     private static CatalogueScope ScopeOf(string? scope) =>
         string.Equals(scope, "all", StringComparison.OrdinalIgnoreCase)

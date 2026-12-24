@@ -1979,6 +1979,64 @@
         }
       }
     },
+    "/api/catalogue/sites/{prdbId}/ignored": {
+      "post": {
+        "tags": [
+          "Catalogue"
+        ],
+        "parameters": [
+          {
+            "name": "prdbId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPreferenceVerdict"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Catalogue"
+        ],
+        "parameters": [
+          {
+            "name": "prdbId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPreferenceVerdict"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/catalogue/videos/{prdbId}/download-best": {
       "post": {
         "tags": [
@@ -5123,7 +5181,8 @@
       "CatalogueScope": {
         "enum": [
           "Favourites",
-          "All"
+          "All",
+          "Ignored"
         ]
       },
       "CatalogueSyncOutcome": {
@@ -11069,7 +11128,8 @@
           "retryBudget",
           "nextRelease",
           "downloads",
-          "heldQualities"
+          "heldQualities",
+          "siteIgnored"
         ],
         "type": "object",
         "properties": {
@@ -11110,6 +11170,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "siteIgnored": {
+            "type": "boolean"
           }
         }
       },

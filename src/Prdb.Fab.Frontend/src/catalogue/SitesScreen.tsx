@@ -12,6 +12,7 @@ import { SearchField } from '../ui/SearchField.tsx'
 import { ContextPage, DirectoryCard, DirectoryEmpty, ScopeControl, VideoGrid, VideoPreview } from './ContextBrowse.tsx'
 import styles from './ContextBrowse.module.css'
 import { CardGrid, CardGridLoading } from './Grid.tsx'
+import { IgnoreSiteButton } from './IgnoreSite.tsx'
 import { PreferenceButton } from './PreferenceButton.tsx'
 import { SiteMetadataView } from './SiteMetadata.tsx'
 import { siteKey, sitesKey } from './state.ts'
@@ -26,7 +27,8 @@ function SiteDirectory() {
   const location = useLocation()
   const { parameters, page, change, goTo } = useListAddress()
   const search = parameters.get('search') ?? ''
-  const scope = parameters.get('scope') === 'all' ? 'All' : 'Favourites'
+  const asked = parameters.get('scope')
+  const scope = asked === 'all' ? 'All' : asked === 'ignored' ? 'Ignored' : 'Favourites'
   const heldOnly = parameters.get('held') === 'true'
   const sites = useQuery({
     queryKey: sitesKey(search, page, scope, heldOnly),
@@ -44,7 +46,12 @@ function SiteDirectory() {
     >
       <div className={list.controls}>
         <SearchField apply={(value) => change({ search: value })} label="Search Sites" value={search} />
-        <ScopeControl choose={(value) => change({ scope: value === 'All' ? 'all' : null })} of="Sites" scope={scope} />
+        <ScopeControl
+          choose={(value) => change({ scope: value === 'Favourites' ? null : value.toLowerCase() })}
+          of="Sites"
+          scope={scope}
+          scopes={['Favourites', 'All', 'Ignored']}
+        />
         <button
           aria-pressed={heldOnly}
           className={list.chip}
@@ -57,7 +64,14 @@ function SiteDirectory() {
         </button>
       </div>
       <ListResults
-        empty={<DirectoryEmpty noun="Site" scope={scope} showAll={() => change({ scope: 'all' })} />}
+        empty={(
+          <DirectoryEmpty
+            filtered={Boolean(search) || heldOnly}
+            noun="Site"
+            scope={scope}
+            showAll={() => change({ scope: 'all' })}
+          />
+        )}
         goTo={goTo}
         loading={<CardGridLoading />}
         of="the Sites"
@@ -77,10 +91,11 @@ function SiteDirectory() {
                 ].filter(Boolean).join(' · ')}
                 favourite={site.favourite}
                 key={site.prdbId}
-                note={site.ignored ? 'Ignored in prdb' : undefined}
+                note={site.ignored && scope !== 'Ignored' ? 'Ignored' : undefined}
                 releasesTo={releasePath({ site: site.prdbId }, location.pathname + location.search)}
                 title={site.title}
                 to={`/sites/${site.prdbId}`}
+                unignore={site.ignored && <IgnoreSiteButton ignored site={site} />}
                 writeFavourite={(desired) => setFavouriteSite(site.prdbId, desired)}
               />
             ))}
@@ -110,13 +125,16 @@ function SiteScreen({ id }: { id: string }) {
       busy={answer.isFetching}
       detail={site && <>
         {site.ignored && (
-          <p className={styles.ignored}>Ignored in prdb. Unignore there to add new Favourites or Wanted Videos.</p>
+          <p className={styles.ignored}>You ignore this Site. Its Videos are offered nowhere else, and none of them is downloaded automatically.</p>
         )}
         <SiteMetadataView metadata={site.metadata} />
       </>}
-      favourite={site && (
-        <PreferenceButton active={site.favourite} write={(desired) => setFavouriteSite(site.prdbId, desired)} />
-      )}
+      favourite={site && <>
+        {!site.ignored && (
+          <PreferenceButton active={site.favourite} write={(desired) => setFavouriteSite(site.prdbId, desired)} />
+        )}
+        <IgnoreSiteButton ignored={site.ignored} site={site} />
+      </>}
       releasesTo={releasePath({ site: id }, location.pathname + location.search)}
       search={search}
       setSearch={(value) => change({ search: value })}

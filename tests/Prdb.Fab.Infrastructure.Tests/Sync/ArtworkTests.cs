@@ -216,6 +216,30 @@ public sealed class ArtworkTests
     }
 
     /// <summary>
+    /// ADR 0070: the lists the warm pass draws ahead for leave the Videos of an
+    /// Ignored Site out. Somebody who opens the Site's own page still gets the
+    /// picture, because looking at it is what fetches it.
+    /// </summary>
+    [Fact]
+    public async Task An_ignored_sites_videos_are_not_warmed_but_still_served()
+    {
+        var cdn = new FakeCdn().Serves(Url(1)).Serves(Url(2));
+
+        await using var database = await CreateAsync(cdn);
+
+        var ignored = await HoldAsync(database, Video(1));
+        await GiveArtworkAsync(database, ignored, Image(1), Url(1));
+        await IgnoreSiteOfAsync(database, ignored);
+        await GiveArtworkAsync(database, await HoldAsync(database, Video(2)), Image(2), Url(2));
+
+        Assert.Equal(1, (await RunAsync(database)).ItemsHandled);
+        Assert.Single(cdn.Asked, Url(2));
+
+        Assert.NotNull(await ServeAsync(database, ignored));
+        Assert.True(await IsCachedAsync(database, Image(1)));
+    }
+
+    /// <summary>
     /// The warm pass stops short of the ceiling, which is what keeps it from
     /// fighting the sweep: a pass that filled to the ceiling would have its own
     /// never-served work evicted first and fetch it again next turn.
@@ -654,6 +678,20 @@ public sealed class ArtworkTests
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         return video.Id;
+    }
+
+    private static async Task IgnoreSiteOfAsync(TestDatabase database, long videoId)
+    {
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        var site = new CatalogueSiteRow { PrdbId = Guid.NewGuid(), Title = "Ignored" };
+
+        context.CatalogueSites.Add(site);
+        context.IgnoredSites.Add(new IgnoredSiteRow { SitePrdbId = site.PrdbId, Ignored = true });
+        (await context.CatalogueVideos.AsTracking()
+            .SingleAsync(row => row.Id == videoId, TestContext.Current.CancellationToken)).Site = site;
+
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
     private static async Task GiveArtworkAsync(

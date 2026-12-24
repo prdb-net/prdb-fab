@@ -183,6 +183,9 @@ window of pages has a stated ceiling.
 
 ## Amendment: account-owned Ignored Sites
 
+> [ADR 0070](0070-a-site-is-ignored-here-and-its-videos-are-no-longer-offered.md)
+> adds writing the restriction from here. How it is read and applied is unchanged.
+
 The SDK Ignore change feed joins Wanted and Favourite feeds, with an independent
 account-scoped cursor and a disposable observed projection. Each UUID retains
 its last upstream timestamp even after unignore, rejecting stale replay. A key

@@ -219,7 +219,7 @@ export interface components {
       label: null | string
       url: null | string
     }
-    CatalogueScope: "Favourites" | "All"
+    CatalogueScope: "Favourites" | "All" | "Ignored"
     CatalogueSyncOutcome: "Pending" | "Scheduled" | "Current" | "Deferred" | "Failed"
     CatalogueSyncState: {
       surface: string
@@ -1267,6 +1267,7 @@ export interface components {
       nextRelease: null | components["schemas"]["ReleaseChoice"]
       downloads: components["schemas"]["DownloadSelectionRow"][]
       heldQualities: string[]
+      siteIgnored: boolean
     }
     VideoAvailability: "Ready" | "ReleasesNeedInspection" | "NoIdentifiedRelease"
     VideoCard: {

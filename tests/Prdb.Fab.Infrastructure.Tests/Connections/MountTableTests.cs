@@ -17,6 +17,13 @@ namespace Prdb.Fab.Infrastructure.Tests.Connections;
 public sealed class MountTableTests
 {
     /// <summary>
+    /// The table is the Linux kernel's, and a Windows path is not in it in any
+    /// spelling: <c>/library</c> is <c>C:\library</c> there before it is looked up.
+    /// </summary>
+    public MountTableTests() =>
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The mount table is read on Linux only.");
+
+    /// <summary>
     /// The bug, as it was found: a container given its downloads and its
     /// library as two bind mounts of one filesystem. Two mount points, one
     /// device — and the old comparison called that two filesystems and told

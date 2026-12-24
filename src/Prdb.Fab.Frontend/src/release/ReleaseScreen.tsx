@@ -465,7 +465,10 @@ function AcquisitionSummary({
               <span className={styles.secondary}>Attempt {spent + 1} of {budget}</span>
             </p>
           ) : (
-            <p>No unused Release is ready to download.</p>
+            <p>
+              No unused Release is ready to download.
+              {acquisition.siteIgnored && ' You ignore this Site, so its Releases are not kept up to date. Search the Indexers to check them again.'}
+            </p>
           )}
         </div>
         <div className={styles.acquisitionActions}>
@@ -657,7 +660,7 @@ function automationExplanation(release: ReleasePage['releases'][number]) {
   if (!release.automaticDecisionReason) return 'Not evaluated'
   const reasons: Record<string, string> = {
     NotWanted: 'Video is not Wanted',
-    SiteIgnored: 'Site is ignored in prdb',
+    SiteIgnored: 'Site is ignored',
     VideoUnavailable: 'Video is unavailable at prdb',
     ConfidenceGate: 'Identification does not meet automatic Download settings',
     Size: 'No rule permits this Release size',

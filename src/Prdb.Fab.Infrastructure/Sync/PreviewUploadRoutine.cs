@@ -253,13 +253,20 @@ public sealed class PreviewUploadRoutine(
 
         try
         {
-            accepted = await prdb.AskAsync(
-                apiKey,
-                PrdbWork.Publications,
-                (client, token) => client.VideoUserImages.PostAsync(
-                    PreviewPublicationBody.For(owed.VideoPrdbId, owed.OsHash, sheet, vtt),
-                    cancellationToken: token),
-                cancellationToken);
+            // Closed as soon as prdb has answered, whatever it answered: every
+            // outcome below that is final deletes these two files, and not
+            // every platform deletes a file that is still open.
+            await using (sheet)
+            await using (vtt)
+            {
+                accepted = await prdb.AskAsync(
+                    apiKey,
+                    PrdbWork.Publications,
+                    (client, token) => client.VideoUserImages.PostAsync(
+                        PreviewPublicationBody.For(owed.VideoPrdbId, owed.OsHash, sheet, vtt),
+                        cancellationToken: token),
+                    cancellationToken);
+            }
         }
         catch (PrdbDeferredException deferred)
         {

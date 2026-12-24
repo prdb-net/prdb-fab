@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import { downloadBest, setWanted, type VideoCard } from '../api/client.ts'
 import { videoReleasePath } from '../release/routes.ts'
 import { Icon } from '../ui/Icon.tsx'
+import { IgnoreSiteDialog } from './IgnoreSite.tsx'
 import { PreferenceProblem } from './PreferenceButton.tsx'
 import { prdbVideoUrl } from './prdb.ts'
 import styles from './CardActions.module.css'
@@ -33,6 +34,7 @@ export function CardActions({
   wantedInRow?: boolean
 }) {
   const cache = useQueryClient()
+  const [ignoring, setIgnoring] = useState(false)
   const download = useMutation({
     mutationFn: () => downloadBest(video.prdbId),
     onSuccess: async () => {
@@ -71,7 +73,7 @@ export function CardActions({
             <span>{destination.label}</span>
           </Link>
         )}
-        {wantedInRow && <WantedButton video={video} />}
+        {wantedInRow && !video.siteIgnored && <WantedButton video={video} />}
         <MoreMenu above={menuAbove} title={video.title}>
           {/* Where the button beside it does not already lead there. */}
           {(canDownload || destination.to !== releases) && (
@@ -90,8 +92,21 @@ export function CardActions({
             <Icon name="external" />
             <span>Open in prdb</span>
           </a>
+          {includeSite && video.sitePrdbId && !video.siteIgnored && (
+            <button onClick={() => setIgnoring(true)} type="button">
+              <Icon name="ignored" />
+              <span>Ignore {video.site ?? 'this Site'}…</span>
+            </button>
+          )}
         </MoreMenu>
       </div>
+
+      {ignoring && video.sitePrdbId && (
+        <IgnoreSiteDialog
+          onClose={() => setIgnoring(false)}
+          site={{ prdbId: video.sitePrdbId, title: video.site ?? 'this Site' }}
+        />
+      )}
 
       {problem && (
         <span className={styles.error} role="alert">

@@ -88,8 +88,10 @@ public sealed class BackupRootsTests
     {
         var path = Roots.Relative("/library/A Site/entry/video.mkv");
 
-        Assert.Equal("/library/A Site/entry/video.mkv", Roots.Absolute(path));
-        Assert.Equal("/elsewhere/A Site/entry/video.mkv", new BackupRoots("/elsewhere", null).Absolute(path));
+        // Below the root the separator is the platform's own, because the path
+        // is about to be used on it.
+        Assert.Equal(Path.Combine("/library", "A Site", "entry", "video.mkv"), Roots.Absolute(path));
+        Assert.Equal(Path.Combine("/elsewhere", "A Site", "entry", "video.mkv"), new BackupRoots("/elsewhere", null).Absolute(path));
     }
 
     /// <summary>
@@ -119,6 +121,6 @@ public sealed class BackupRootsTests
         Assert.Equal(
             new BackupPath(BackupRoot.Library, "entry/video.mkv"),
             trailing.Relative("/library/entry/video.mkv"));
-        Assert.Equal("/library/entry/video.mkv", trailing.Absolute(new BackupPath(BackupRoot.Library, "entry/video.mkv")));
+        Assert.Equal(Path.Combine("/library", "entry", "video.mkv"), trailing.Absolute(new BackupPath(BackupRoot.Library, "entry/video.mkv")));
     }
 }

@@ -23,6 +23,9 @@ public sealed class AccountPreferences(
     TimeProvider time,
     IgnoredSites ignores)
 {
+    private const string RateLimited = "prdb is rate-limited. Retry when its request budget is available.";
+    private const string KeyRejected = "The prdb API key was rejected. Check the connection and retry.";
+
     public async Task<AccountPreferenceVerdict> SetAsync(
         AccountPreferenceKind kind,
         Guid entityId,
@@ -177,6 +180,8 @@ public sealed class AccountPreferences(
                     (AccountPreferenceKind.FavouriteActor, false) => client.FavoriteActors[entityId].DeleteAsync(cancellationToken: token),
                     (AccountPreferenceKind.FavouriteSite, true) => client.FavoriteSites[entityId].PostAsync(cancellationToken: token),
                     (AccountPreferenceKind.FavouriteSite, false) => client.FavoriteSites[entityId].DeleteAsync(cancellationToken: token),
+                    (AccountPreferenceKind.IgnoredSite, true) => client.IgnoredSites[entityId].PostAsync(cancellationToken: token),
+                    (AccountPreferenceKind.IgnoredSite, false) => client.IgnoredSites[entityId].DeleteAsync(cancellationToken: token),
                     _ => throw new ArgumentOutOfRangeException(nameof(kind)),
                 },
                 cancellationToken);
@@ -194,19 +199,24 @@ public sealed class AccountPreferences(
             return new(
                 AccountPreferenceOutcome.Deferred,
                 desired,
-                "prdb is rate-limited. Retry when its request budget is available.",
+                deferred.Cause switch
+                {
+                    PrdbDeferral.KeyRefused => KeyRejected,
+                    PrdbDeferral.NoReading => "prdb is not answering right now. The previous state is unchanged; retry shortly.",
+                    _ => RateLimited,
+                },
                 Math.Max(1, (int)Math.Ceiling(deferred.Wait.TotalSeconds)));
         }
         catch (ApiException refused)
         {
             return refused.ResponseStatusCode switch
             {
-                401 => AccountPreferenceVerdict.Rejected(desired, "The prdb API key was rejected. Check the connection and retry."),
+                401 => AccountPreferenceVerdict.Rejected(desired, KeyRejected),
                 403 => AccountPreferenceVerdict.Rejected(desired, "The connected prdb account cannot write this preference."),
                 404 => AccountPreferenceVerdict.NotFound(desired),
                 409 => AccountPreferenceVerdict.Rejected(desired, ConflictReason(refused)),
                 429 => new(AccountPreferenceOutcome.Deferred, desired,
-                    "prdb is rate-limited. Retry when its request budget is available.",
+                    RateLimited,
                     RetryAfter(refused)),
                 _ => AccountPreferenceVerdict.Failed(desired, "prdb could not update the preference. Retry shortly."),
             };
@@ -227,7 +237,7 @@ public sealed class AccountPreferences(
         _ => null,
     }) switch
     {
-        "site_ignored" => "This Site is ignored in your prdb account. Unignore it in prdb before adding a Favourite or Wanted Video.",
+        "site_ignored" => IgnoredSites.Explanation,
         "wanted_video_limit_exceeded" => "The Wanted Video limit for your prdb account was reached. Remove a Wanted Video in prdb before adding another.",
         _ => "prdb refused this preference because it conflicts with the account's current state.",
     };
@@ -266,7 +276,8 @@ public sealed class AccountPreferences(
         {
             AccountPreferenceKind.WantedVideo => context.CatalogueVideos.AnyAsync(row => row.PrdbId == entityId, cancellationToken),
             AccountPreferenceKind.FavouriteActor => context.CatalogueActors.AnyAsync(row => row.PrdbId == entityId, cancellationToken),
-            AccountPreferenceKind.FavouriteSite => context.CatalogueSites.AnyAsync(row => row.PrdbId == entityId, cancellationToken),
+            AccountPreferenceKind.FavouriteSite or AccountPreferenceKind.IgnoredSite =>
+                context.CatalogueSites.AnyAsync(row => row.PrdbId == entityId, cancellationToken),
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
 
@@ -280,6 +291,7 @@ public sealed class AccountPreferences(
             AccountPreferenceKind.WantedVideo => ApplyWantedAsync(entityId, desired, at, cancellationToken),
             AccountPreferenceKind.FavouriteActor => ApplyActorAsync(entityId, desired, at, cancellationToken),
             AccountPreferenceKind.FavouriteSite => ApplySiteAsync(entityId, desired, at, cancellationToken),
+            AccountPreferenceKind.IgnoredSite => ignores.AcceptAsync(entityId, desired, cancellationToken),
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
 

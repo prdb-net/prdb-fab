@@ -51,6 +51,9 @@ export function ConfirmationDialog({
       onClick={(event) => {
         if (event.currentTarget === event.target && !busy) onCancel()
       }}
+      // It can be opened from a Preview, which closes on Escape and steps on
+      // the arrow keys. While a question is open, the keys belong to it.
+      onKeyDown={(event) => event.stopPropagation()}
     >
       <h2 id={titleId}>{title}</h2>
       <div className={styles.dialogBody}>{children}</div>

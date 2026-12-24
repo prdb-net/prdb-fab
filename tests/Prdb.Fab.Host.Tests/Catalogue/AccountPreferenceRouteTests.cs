@@ -44,6 +44,30 @@ public sealed class AccountPreferenceRouteTests
     }
 
     [Fact]
+    public async Task A_site_is_ignored_and_unignored_at_prdb()
+    {
+        var prdb = new PreferenceApi();
+        await using var application = new FabApplication().Answering(FabTransports.Prdb, prdb);
+        using var client = await application.SignedInClientAsync();
+        var ids = await SeedAsync(application);
+        var path = $"/api/catalogue/sites/{ids.Site}/ignored";
+
+        Assert.Equal("Updated", (await WriteAsync(client, path)).Outcome);
+        Assert.Equal("Rejected", (await WriteAsync(client, $"/api/catalogue/sites/{ids.Site}/favourite")).Outcome);
+        using var removed = await client.DeleteAsync(path, TestContext.Current.CancellationToken);
+        removed.EnsureSuccessStatusCode();
+        Assert.Equal("Updated", (await WriteAsync(client, $"/api/catalogue/sites/{ids.Site}/favourite")).Outcome);
+
+        Assert.Equal(
+            [
+                (HttpMethod.Post, $"/ignored-sites/{ids.Site}"),
+                (HttpMethod.Delete, $"/ignored-sites/{ids.Site}"),
+                (HttpMethod.Post, $"/favorite-sites/{ids.Site}"),
+            ],
+            prdb.Writes);
+    }
+
+    [Fact]
     public async Task A_failed_remote_write_leaves_the_previous_local_state_unchanged()
     {
         var prdb = new PreferenceApi { PostStatus = HttpStatusCode.ServiceUnavailable };

@@ -544,8 +544,10 @@ verifies.
 _Avoid_: Integration, Endpoint, Service
 
 **Ignored Site**:
-An account restriction owned by prdb. Its observed state prevents new Favourite
-and Wanted intent and automatic acquisition. Ignoring removes earlier intent;
+An account restriction owned by prdb, set and lifted here or there. It prevents
+new Favourite and Wanted intent and automatic acquisition, and its Videos are
+offered only on the Site's own page unless the installation holds or downloads
+them already. Ignoring removes earlier intent;
 unignoring removes only the restriction, never recreating it. Local files and
 manual Downloads survive. The projection and its cursor belong to the account
 and are refetched on Restore rather than exported.

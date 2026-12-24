@@ -830,7 +830,7 @@ function facts(video: VideoCard, preview?: VideoPreview): string {
     held,
     video.wanted ? 'Wanted' : null,
     video.catalogueNotice,
-    video.siteIgnored ? 'This Site is ignored in prdb. Unignore it there to mark Videos as Wanted.' : null,
+    video.siteIgnored ? 'You ignore this Site' : null,
   ]
     .filter(Boolean)
     .join(' · ')
