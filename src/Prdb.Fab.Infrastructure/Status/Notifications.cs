@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Prdb.Fab.Core.Scheduling;
+using Prdb.Fab.Infrastructure.Filing;
 using Prdb.Fab.Infrastructure.Persistence;
 
 namespace Prdb.Fab.Infrastructure.Status;
@@ -67,7 +68,7 @@ public sealed class NotificationRoutine(FabDbContext context, StatusService stat
         var gaps = state.Stages.Select(stage => new NotificationStage(stage.Id,
                 stage.Gaps.Count(gap => !gap.Cleared && !(gap.Route?.StartsWith("/settings/notifications", StringComparison.Ordinal) ?? false))))
             .Where(stage => stage.Gaps > 0).ToArray();
-        var review = await context.ArrivingFiles.CountAsync(row => row.Reason != null, cancellationToken);
+        var review = await context.ReviewWaiting().CountAsync(cancellationToken);
         var message = new NotificationMessage("prdb-fab", gaps.Length == 0 && review == 0 ? "Recovered" : "Attention needed", gaps, review);
         var serialized = System.Text.Json.JsonSerializer.Serialize(message);
         var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(serialized)));

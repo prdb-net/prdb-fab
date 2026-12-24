@@ -190,7 +190,9 @@ split is **renamed rather than reused**, and it still has exactly two sides:
 
 - **The file's own** — an unreadable quality, no named video, a duplicate, a
   missing scene directory. It becomes a review queue entry: a question for a
-  person, never retried by the tool.
+  person, never retried by the tool. (Amended by
+  [ADR 0069](0069-the-review-queue-counts-what-can-be-decided-and-proposals-are-confirmed-together.md):
+  prdb is asked again about a file it named nothing for.)
 - **The installation's** — a target that cannot be written, a full disk, a mount
   that went away, a copy that broke off. Nothing changes state, and it is a
   **Gap** on ADR 0014's unchanged three-consecutive-failures threshold. It is

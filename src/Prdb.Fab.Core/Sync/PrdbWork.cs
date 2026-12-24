@@ -2,8 +2,9 @@ namespace Prdb.Fab.Core.Sync;
 
 /// <summary>
 /// The purpose of a governed request, used for diagnostics and background pacing.
-/// All unattended work protects the account reserve; repair and cached Release
-/// Identification additionally preserve recurring demand and share a paced pool.
+/// All unattended work protects the account reserve; repair, cached
+/// Release Identification and files without a match additionally preserve recurring
+/// demand and share a paced pool.
 /// </summary>
 public enum PrdbWork
 {
@@ -74,4 +75,10 @@ public enum PrdbWork
 
     /// <summary>Background cached Release names, below essential account and file work.</summary>
     ReleaseIdentification,
+
+    /// <summary>
+    /// ADR 0069: asking again about files prdb named nothing for. In the same
+    /// background pool, because nothing waits on the answer.
+    /// </summary>
+    UnmatchedFiles,
 }

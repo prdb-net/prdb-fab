@@ -22,6 +22,22 @@ public sealed class ReviewQueueRuleTests
         Assert.Null(ReviewQueueActions.For(reason));
 
     [Theory]
+    [InlineData(ArrivingFileReason.Unidentified, true, false, ReviewQueueGroup.Proposed)]
+    [InlineData(ArrivingFileReason.Unidentified, true, true, ReviewQueueGroup.Proposed)]
+    [InlineData(ArrivingFileReason.Unidentified, false, true, ReviewQueueGroup.Candidates)]
+    [InlineData(ArrivingFileReason.Unidentified, false, false, ReviewQueueGroup.NoMatch)]
+    [InlineData(ArrivingFileReason.UnreadableQuality, true, false, ReviewQueueGroup.NoMatch)]
+    [InlineData(ArrivingFileReason.IdenticalFile, false, false, ReviewQueueGroup.Library)]
+    [InlineData(ArrivingFileReason.Duplicate, true, false, ReviewQueueGroup.Library)]
+    [InlineData(ArrivingFileReason.EntryMissing, true, false, ReviewQueueGroup.Library)]
+    public void An_entry_is_grouped_by_what_can_be_decided(
+        ArrivingFileReason reason,
+        bool namesAVideo,
+        bool hasCandidates,
+        ReviewQueueGroup expected) =>
+        Assert.Equal(expected, ReviewQueueGroups.Of(reason, namesAVideo, hasCandidates));
+
+    [Theory]
     [InlineData("release.nfo")]
     [InlineData("release.PAR2")]
     [InlineData("release.sfv")]

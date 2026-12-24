@@ -60,7 +60,14 @@ public sealed class StatusTests
                 {
                     Id = Guid.NewGuid(), DownloadId = index < 2 ? oldestId : null,
                     SourcePath = $"/incoming/review-{index}.mkv", Reason = ArrivingFileReason.Unidentified,
+                    VideoId = Guid.NewGuid(),
                 });
+            // ADR 0069: nothing to assign, so neither counted nor a Brake.
+            context.ArrivingFiles.Add(new ArrivingFileRow
+            {
+                Id = Guid.NewGuid(), DownloadId = Guid.NewGuid(), SourcePath = "/incoming/unknown.mkv",
+                Reason = ArrivingFileReason.Unidentified,
+            });
             context.ArrivingFiles.AddRange(
                 new ArrivingFileRow
                 {
@@ -85,7 +92,8 @@ public sealed class StatusTests
         Assert.Equal($"2 Download(s); oldest since {now.AddHours(-2):u}; SABnzbd last said Downloading.",
             Assert.Single(download.Facts, fact => fact.Label == "Outstanding").Value);
         var file = status.Stages.Single(stage => stage.Id == "file");
-        Assert.Equal("3 open", Assert.Single(file.Facts, fact => fact.Label == "Review Queue").Value);
+        Assert.Equal("3 waiting", Assert.Single(file.Facts, fact => fact.Label == "Review Queue").Value);
+        Assert.StartsWith("1,", Assert.Single(file.Facts, fact => fact.Label == "Files without a match").Value);
         Assert.StartsWith("/library/first.mkv", Assert.Single(file.Facts, fact => fact.Label == "Filing now").Value);
         var decisions = status.Stages.Single(stage => stage.Id == "decide").Brakes
             .Where(item => item.Title == "An arriving Download needs a decision").ToArray();

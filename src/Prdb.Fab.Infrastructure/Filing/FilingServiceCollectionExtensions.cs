@@ -48,7 +48,9 @@ public static class FilingServiceCollectionExtensions
         services.AddScoped<OperationLogBrowse>();
         services.AddScoped<CollectingRoutine>();
         services.AddScoped<PreviewHashEvidence>();
+        services.AddScoped<ArrivalIdentifier>();
         services.AddScoped<ArrivalIdentificationRoutine>();
+        services.AddScoped<UnmatchedFilesRoutine>();
         services.AddScoped<EntryFiles>();
         services.AddScoped<VideoFileMover>();
         services.AddScoped<FilingRoutine>();
@@ -57,6 +59,7 @@ public static class FilingServiceCollectionExtensions
         services.AddScoped<LibraryVerificationRoutine>();
         services.AddScoped<IRoutine>(provider => provider.GetRequiredService<CollectingRoutine>());
         services.AddScoped<IRoutine>(provider => provider.GetRequiredService<ArrivalIdentificationRoutine>());
+        services.AddScoped<IRoutine>(provider => provider.GetRequiredService<UnmatchedFilesRoutine>());
         services.AddScoped<IRoutine>(provider => provider.GetRequiredService<FilingRoutine>());
         services.AddScoped<IRoutine>(provider => provider.GetRequiredService<TidyUpRoutine>());
         services.AddScoped<IRoutine>(provider => provider.GetRequiredService<LibraryVerificationRoutine>());

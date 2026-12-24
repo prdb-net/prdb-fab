@@ -3488,7 +3488,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    reason?: components["schemas"]["ArrivingFileReason"];
+                    group?: components["schemas"]["ReviewQueueGroup"];
                     download?: string;
                     page?: number | string;
                 };
@@ -3742,6 +3742,45 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["ReviewSelectionVerdict"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/review-queue/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReviewConfirmRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReviewConfirmVerdict"];
                     };
                 };
             };
@@ -5805,6 +5844,20 @@ export interface components {
             refusedRoot: null | components["schemas"]["BackupRoot"];
             writtenBy: null | string;
         };
+        ReviewConfirmRefusal: {
+            /** Format: uuid */
+            arrivingFileId: string;
+            fileName: null | string;
+            detail: string;
+        };
+        ReviewConfirmRequest: {
+            proposals: components["schemas"]["ReviewProposal"][];
+        };
+        ReviewConfirmVerdict: {
+            /** Format: int32 */
+            confirmed: number | string;
+            refused: components["schemas"]["ReviewConfirmRefusal"][];
+        };
         /** @enum {unknown} */
         ReviewDecisionOutcome: "SelectionChanged" | "CannotAct" | "VideoNotFound" | "QueuedForFiling" | "QueuedForReplacement";
         ReviewDecisionVerdict: {
@@ -5828,16 +5881,33 @@ export interface components {
             version: string;
             sprite: boolean;
         };
+        ReviewProposal: {
+            /** Format: uuid */
+            arrivingFileId: string;
+            /** Format: uuid */
+            videoId: string;
+        };
         /** @enum {unknown} */
         ReviewQueueAction: "FileAs" | "Replace" | "FileAsOnlyCopy" | null;
         ReviewQueueCount: {
             /** Format: int32 */
             open: number | string;
         };
+        ReviewQueueCounts: {
+            /** Format: int32 */
+            proposed: number | string;
+            /** Format: int32 */
+            candidates: number | string;
+            /** Format: int32 */
+            library: number | string;
+            /** Format: int32 */
+            noMatch: number | string;
+        };
         ReviewQueueEntry: {
             /** Format: uuid */
             id: string;
             reason: components["schemas"]["ArrivingFileReason"];
+            group: components["schemas"]["ReviewQueueGroup"];
             actingAction: null | components["schemas"]["ReviewQueueAction"];
             fileName: string;
             path: string;
@@ -5864,6 +5934,8 @@ export interface components {
             automaticIdentification: components["schemas"]["PreviewHashOutcome"];
             pictures: components["schemas"]["ReviewPicture"][];
         };
+        /** @enum {unknown} */
+        ReviewQueueGroup: "Proposed" | "Candidates" | "Library" | "NoMatch";
         ReviewQueuePage: {
             entries: components["schemas"]["ReviewQueueEntry"][];
             /** Format: int32 */
@@ -5872,8 +5944,7 @@ export interface components {
             pageSize: number | string;
             /** Format: int32 */
             total: number | string;
-            /** Format: int32 */
-            globalCount: number | string;
+            counts: components["schemas"]["ReviewQueueCounts"];
         };
         ReviewSelectionFile: {
             /** Format: uuid */

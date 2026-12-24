@@ -92,6 +92,9 @@ export type DownloadResetVerdict = Schema['DownloadResetVerdict']
 export type ArrivingFileReason = Schema['ArrivingFileReason']
 export type ReviewQueuePage = Schema['ReviewQueuePage']
 export type ReviewQueueEntry = Schema['ReviewQueueEntry']
+export type ReviewQueueGroup = Schema['ReviewQueueGroup']
+export type ReviewProposal = Schema['ReviewProposal']
+export type ReviewConfirmVerdict = Schema['ReviewConfirmVerdict']
 export type ReviewQueueCount = Schema['ReviewQueueCount']
 export type ReviewVideo = Schema['ReviewVideo']
 export type ReviewVideoSearchPage = Schema['ReviewVideoSearchPage']
@@ -690,13 +693,13 @@ export async function resetDownloads(
 }
 
 export async function readReviewQueue(filters: {
-  reason?: ArrivingFileReason
+  group?: ReviewQueueGroup
   download?: string
   page: number
 }): Promise<ReviewQueuePage> {
   return json<ReviewQueuePage>(
     await fetch(`/api/review-queue?${parameters({
-      reason: filters.reason,
+      group: filters.group,
       download: filters.download,
       page: String(filters.page),
     })}`),
@@ -728,6 +731,10 @@ export async function deleteReviewEntries(ids: string[]): Promise<ReviewSelectio
 
 export async function dismissReviewEntries(ids: string[]): Promise<ReviewSelectionVerdict> {
   return post<ReviewSelectionVerdict>('/api/review-queue/dismiss', { arrivingFileIds: ids })
+}
+
+export async function confirmReviewProposals(proposals: ReviewProposal[]): Promise<ReviewConfirmVerdict> {
+  return post<ReviewConfirmVerdict>('/api/review-queue/confirm', { proposals })
 }
 
 export function reviewContactSheetUrl(id: string): string {

@@ -8,7 +8,7 @@ using Prdb.Fab.Infrastructure.Sync;
 
 namespace Prdb.Fab.Infrastructure.Filing;
 
-/// <summary>The three reason-bound Review Queue actions.</summary>
+/// <summary>The reason-bound Review Queue actions, and the confirmation that spans several entries.</summary>
 public sealed class ReviewDecisions(
     FabDbContext context,
     PrdbGateway prdb,
@@ -48,7 +48,75 @@ public sealed class ReviewDecisions(
         }
 
         await details.WriteAsync(detail, cancellationToken);
+        await AssignAsync(arrival, videoId, installation.PrdbUserHash, cancellationToken);
 
+        return new ReviewDecisionVerdict(
+            ReviewDecisionOutcome.QueuedForFiling,
+            "The Confirmed Assignment was recorded and the file returned to ordinary Filing checks.");
+    }
+
+    /// <summary>
+    /// Confirms that each file is the Video prdb proposed for it (ADR 0069).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Each pair names the Video the person was looking at. An entry whose
+    /// proposal has changed since is refused rather than confirmed as something
+    /// nobody saw, and one refusal does not hold up the others.
+    /// </para>
+    /// <para>
+    /// <strong>No prdb request.</strong> The proposal arrived with its details,
+    /// so the Catalogue already holds what Filing needs. An entry it does not
+    /// hold enough of, or whose Video prdb has withdrawn, is refused here and
+    /// decided on its own, where <see cref="FileAsAsync"/> asks prdb again.
+    /// </para>
+    /// </remarks>
+    public async Task<ReviewConfirmVerdict> ConfirmAsync(
+        IReadOnlyCollection<ReviewProposal> proposals,
+        CancellationToken cancellationToken = default)
+    {
+        var userHash = await context.Installation
+            .AsNoTracking()
+            .Select(row => row.PrdbUserHash)
+            .SingleAsync(cancellationToken);
+        var refused = new List<ReviewConfirmRefusal>();
+        var confirmed = 0;
+
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        foreach (var (arrivingFileId, videoId) in proposals.DistinctBy(proposal => proposal.ArrivingFileId))
+        {
+            var arrival = await OpenAsync(arrivingFileId, ArrivingFileReason.Unidentified, cancellationToken);
+            var refusal = arrival?.VideoId != videoId
+                ? "It changed since this page was read."
+                : string.IsNullOrWhiteSpace(userHash) || string.IsNullOrWhiteSpace(arrival.OsHash)
+                    ? "It cannot create the required Confirmed Assignment."
+                    : !await context.CatalogueVideos.AnyAsync(
+                        row => row.PrdbId == videoId && row.Available && row.SiteId != null,
+                        cancellationToken)
+                        ? "The Catalogue does not hold this Video completely. Open the file to decide it on its own."
+                        : null;
+            if (refusal is not null)
+            {
+                refused.Add(new ReviewConfirmRefusal(arrivingFileId, arrival?.ArrivedName, refusal));
+                continue;
+            }
+
+            await AssignAsync(arrival!, videoId, userHash!, cancellationToken);
+            confirmed++;
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return new ReviewConfirmVerdict(confirmed, refused);
+    }
+
+    /// <summary>Records what a person said, and puts the file back through the ordinary Filing checks.</summary>
+    private async Task AssignAsync(
+        ArrivingFileRow arrival,
+        Guid videoId,
+        string userHash,
+        CancellationToken cancellationToken)
+    {
+        var osHash = arrival.OsHash!;
         var releaseName = await context.Releases
             .AsNoTracking()
             .Where(row => row.IndexerId == arrival.IndexerId
@@ -61,17 +129,17 @@ public sealed class ReviewDecisions(
                 .SingleOrDefaultAsync(cancellationToken) ?? arrival.ArrivedName;
         var assignment = await context.ConfirmedAssignments
             .AsTracking()
-            .SingleOrDefaultAsync(row => row.OsHash == arrival.OsHash
+            .SingleOrDefaultAsync(row => row.OsHash == osHash
                 && row.VideoId == videoId
-                && row.UserHash == installation.PrdbUserHash,
+                && row.UserHash == userHash,
                 cancellationToken);
         if (assignment is null)
         {
             context.ConfirmedAssignments.Add(new ConfirmedAssignmentRow
             {
-                OsHash = arrival.OsHash,
+                OsHash = osHash,
                 VideoId = videoId,
-                UserHash = installation.PrdbUserHash,
+                UserHash = userHash,
                 SizeBytes = arrival.SizeBytes,
                 ArrivalFileName = arrival.ArrivedName,
                 ReleaseName = releaseName,
@@ -94,10 +162,6 @@ public sealed class ReviewDecisions(
         if (collectionFile is not null)
             await CollectionChanges.ReplanAsync(context, collectionFile, "Review the confirmed Identification and its destination.", cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
-
-        return new ReviewDecisionVerdict(
-            ReviewDecisionOutcome.QueuedForFiling,
-            "The Confirmed Assignment was recorded and the file returned to ordinary Filing checks.");
     }
 
     public async Task<ReviewDecisionVerdict> FileAsOnlyCopyAsync(
@@ -196,3 +260,11 @@ public enum ReviewDecisionOutcome
 }
 
 public sealed record ReviewDecisionVerdict(ReviewDecisionOutcome Outcome, string Detail);
+
+/// <summary>One file and the Video a person saw proposed for it.</summary>
+public sealed record ReviewProposal(Guid ArrivingFileId, Guid VideoId);
+
+/// <summary>One file that was not confirmed, and why. No name where the entry is gone.</summary>
+public sealed record ReviewConfirmRefusal(Guid ArrivingFileId, string? FileName, string Detail);
+
+public sealed record ReviewConfirmVerdict(int Confirmed, IReadOnlyList<ReviewConfirmRefusal> Refused);

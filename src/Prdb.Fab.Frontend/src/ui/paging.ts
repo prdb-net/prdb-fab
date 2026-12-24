@@ -19,15 +19,18 @@ export function useListAddress() {
   return {
     parameters,
     page: readPage(parameters),
-    /** Asks something else. An empty value is the default and leaves the address. */
-    change(changes: Record<string, string | null>, { replace = false } = {}) {
+    /**
+     * Asks something else. An empty value is the default and leaves the address.
+     * What is only opened on the page being read keeps that page.
+     */
+    change(changes: Record<string, string | null>, { replace = false, keepPage = false } = {}) {
       const next = new URLSearchParams(parameters)
       for (const [name, value] of Object.entries(changes)) {
         if (value) next.set(name, value)
         else next.delete(name)
       }
-      next.delete('page')
-      setParameters(next, { replace })
+      if (!keepPage) next.delete('page')
+      setParameters(next, { replace, preventScrollReset: keepPage })
     },
     goTo(page: number) {
       const next = new URLSearchParams(parameters)

@@ -15,7 +15,7 @@ namespace Prdb.Fab.Infrastructure.Persistence.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.10");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("Prdb.Fab.Infrastructure.Persistence.AccountPreferenceWriteRow", b =>
                 {
@@ -2456,6 +2456,26 @@ namespace Prdb.Fab.Infrastructure.Persistence.Migrations
                         .HasAnnotation("PrdbFab:ExportClass", ExportClass.NotExported);
                 });
 
+            modelBuilder.Entity("Prdb.Fab.Infrastructure.Persistence.UnmatchedFileRow", b =>
+                {
+                    b.Property<Guid>("ArrivingFileId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Asks")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("DueAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("ArrivingFileId");
+
+                    b.ToTable("unmatched_file", (string)null);
+
+                    b
+                        .HasAnnotation("Fab:AccountClass", "AccountFree")
+                        .HasAnnotation("PrdbFab:ExportClass", ExportClass.NotExported);
+                });
+
             modelBuilder.Entity("Prdb.Fab.Infrastructure.Persistence.UserPreviewInterestRow", b =>
                 {
                     b.Property<Guid>("VideoPrdbId")
@@ -3029,6 +3049,15 @@ namespace Prdb.Fab.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Routine");
+                });
+
+            modelBuilder.Entity("Prdb.Fab.Infrastructure.Persistence.UnmatchedFileRow", b =>
+                {
+                    b.HasOne("Prdb.Fab.Infrastructure.Persistence.ArrivingFileRow", null)
+                        .WithMany()
+                        .HasForeignKey("ArrivingFileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Prdb.Fab.Infrastructure.Persistence.VideoFileRow", b =>

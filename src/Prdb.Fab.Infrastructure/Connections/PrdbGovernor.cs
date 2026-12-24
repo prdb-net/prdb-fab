@@ -210,7 +210,7 @@ public sealed class PrdbGovernor(TimeProvider time, ILogger<PrdbGovernor> logger
         return next > time.GetUtcNow() ? next - time.GetUtcNow() : PrdbBudget.ShortestWait;
     }
 
-    private static bool Background(PrdbWork work) => work is PrdbWork.Repair or PrdbWork.ReleaseIdentification;
+    private static bool Background(PrdbWork work) => work is PrdbWork.Repair or PrdbWork.ReleaseIdentification or PrdbWork.UnmatchedFiles;
     private static PrdbBudget? ReadWindow(HttpResponseMessage response, string suffix)
     {
         if (Header(response, $"X-RateLimit-Limit-{suffix}") is not > 0
