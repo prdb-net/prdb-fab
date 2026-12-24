@@ -29,7 +29,7 @@
       rehashes on sign-in. MIT, and it brings only logging and options
       abstractions that are already here.
     -->
-    <PackageVersion Include="Microsoft.Extensions.Identity.Core" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Identity.Core" Version="11.0.1" />
     <!--
       ADR 0041: prdb is reached only through the SDK, and the SDK is where the
       cross-origin rule that keeps X-Api-Key on the API host lives. MIT, and it
