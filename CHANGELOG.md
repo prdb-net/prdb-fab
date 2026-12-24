@@ -19,6 +19,16 @@ before changing the tag — the backup file is deliberately not the whole of it.
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-24
+
+This patch release updates the libraries prdb-fab is built on. Nothing about how
+it is used changes.
+
+### Changed
+
+- Updated the server and interface libraries, including the prdb client, the
+  database layer and the router behind the pages.
+
 ## [0.25.0] - 2026-12-24
 
 The lists of Videos, Sites and Actors have been redrawn. Cards are calmer, look

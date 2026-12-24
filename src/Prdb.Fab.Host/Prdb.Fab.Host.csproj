@@ -28,8 +28,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
-    <!-- Overrides the vulnerable version that pulls in; see Directory.Packages.props. -->
-    <PackageReference Include="Microsoft.OpenApi" />
     <!-- A build-time tool, not something the application ships with. -->
     <PackageReference Include="Microsoft.Extensions.ApiDescription.Server" PrivateAssets="all" />
     <PackageReference Include="Serilog.AspNetCore" />
