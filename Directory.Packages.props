@@ -43,7 +43,7 @@
       explicitly rather than taken from what Prdb.Sdk pulls in, which targets
       .NET 8 and would pin this to that line.
     -->
-    <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.Extensions.Http" Version="11.0.1" />
     <!--
       ADR 0043: console and a rolling file, both from this one reference. Apache-2.0
       here and in everything it brings — which is half of why it is here at all.
