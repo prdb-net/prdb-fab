@@ -27,6 +27,21 @@ updates:
         update-types:
           - minor
           - patch
+    # These follow the .NET version the project targets, so their next major
+    # belongs to the move to that version rather than to a weekly update. The
+    # Extensions packages are listed one by one because
+    # Microsoft.Extensions.TimeProvider.Testing does not follow it.
+    ignore:
+      - dependency-name: "Microsoft.EntityFrameworkCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.ApiDescription.Server"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.Http"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.Identity.Core"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: /src/Prdb.Fab.Frontend
@@ -40,3 +55,11 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      # Follows the Node version in the Dockerfile and in CI.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # openapi-typescript 7 fails on TypeScript 7 and is no longer maintained.
+      # This goes when something else generates the API types.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
