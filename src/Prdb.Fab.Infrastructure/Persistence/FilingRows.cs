@@ -62,6 +62,21 @@ public sealed class ArrivingFileCandidateRow
     public Guid VideoId { get; set; }
 }
 
+/// <summary>When prdb is next asked about a file it has named nothing for (ADR 0069).</summary>
+/// <remarks>
+/// Not exported, for the reason <see cref="LibraryVerificationRow"/> is not: it
+/// is only a pace, and a restored installation that has lost it asks once early.
+/// </remarks>
+public sealed class UnmatchedFileRow
+{
+    public Guid ArrivingFileId { get; set; }
+
+    /// <summary>How often prdb has answered with nothing.</summary>
+    public int Asks { get; set; }
+
+    public DateTimeOffset DueAt { get; set; }
+}
+
 /// <summary>A person's durable confirmation, scoped to the account that made it.</summary>
 public sealed class ConfirmedAssignmentRow
 {

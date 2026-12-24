@@ -1,10 +1,9 @@
-import { PageNotice } from '../ui/PageNotice.tsx'
-import { readPage } from '../ui/paging.ts'
 import { useEffect, useId, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router'
 
 import {
+  confirmReviewProposals,
   deleteReviewEntries,
   dismissReviewEntries,
   fileOnlyCopyFromReview,
@@ -14,62 +13,82 @@ import {
   reviewContactSheetUrl,
   replaceFromReview,
   searchReviewVideos,
-  type ArrivingFileReason,
+  type ReviewConfirmVerdict,
   type ReviewQueueEntry,
+  type ReviewQueueGroup,
   type ReviewSelectionPreview,
   type ReviewVideo,
 } from '../api/client.ts'
 import { Artwork } from '../catalogue/Grid.tsx'
 import { ConfirmationDialog } from '../ui/ConfirmationDialog.tsx'
+import { PageNotice } from '../ui/PageNotice.tsx'
+import { Pager } from '../ui/Pager.tsx'
+import { choice, readPaged, useListAddress } from '../ui/paging.ts'
 import styles from './Filing.module.css'
 
-const reasons: ArrivingFileReason[] = ['IdenticalFile', 'UnreadableQuality', 'Unidentified', 'Duplicate', 'EntryMissing']
+/** Nothing chosen is everything waiting, which leaves out what has no match (ADR 0069). */
+type Shown = ReviewQueueGroup | ''
 
-const reasonLabels: Record<ArrivingFileReason, string> = {
-  IdenticalFile: 'Identical file',
-  UnreadableQuality: 'Unreadable quality',
-  Unidentified: 'Unidentified',
-  Duplicate: 'Duplicate',
-  EntryMissing: 'Library entry missing',
-}
-
-const reasonDescriptions: Record<ArrivingFileReason, string> = {
-  IdenticalFile: 'An identical file is already in the Library.',
-  UnreadableQuality: 'The file could not be assigned a Quality from its measured resolution.',
-  Unidentified: 'No video was identified strongly enough to file this automatically.',
-  Duplicate: 'The Library already holds this video at the same quality.',
-  EntryMissing: 'The recorded Library copy is no longer present on disk.',
-}
+const groups: { value: Shown; label: string; explanation: string }[] = [
+  { value: '', label: 'Waiting for you', explanation: 'prdb proposes a Video for most of these. Check it against the file, then confirm several at once.' },
+  { value: 'Proposed', label: 'To confirm', explanation: 'prdb names one Video for each file, without being certain enough to file it unasked.' },
+  { value: 'Candidates', label: 'Several matches', explanation: 'More than one Video fits equally well. Choose the right one for each file.' },
+  { value: 'Library', label: 'Library conflicts', explanation: 'These files meet something the Library already holds or has recorded.' },
+  { value: 'NoMatch', label: 'No match', explanation: 'prdb names no Video for these files, or their quality could not be read. They are not counted as waiting. prdb is asked again regularly about the ones it did not know, and a file it names a Video for leaves this list by itself.' },
+]
 
 type Feedback = { tone: 'notice' | 'error'; text: string }
 
 export function ReviewQueueScreen() {
   const queries = useQueryClient()
-  const [parameters, setParameters] = useSearchParams()
-  const reasonValue = parameters.get('reason')
-  const reason = reasons.find((value) => value === reasonValue) ?? ''
-  const page = readPage(parameters)
+  const { parameters, page, change, goTo } = useListAddress()
+  const shown = choice<Shown>(parameters.get('group'), groups.map((group) => group.value), '')
+  const download = parameters.get('download') || undefined
+  const openId = parameters.get('entry')
   const [selected, setSelected] = useState<string[]>([])
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const [deleteConfirmation, setDeleteConfirmation] = useState<ReviewSelectionPreview | null>(null)
-  useEffect(() => setSelected([]), [page, reason])
+  useEffect(() => setSelected([]), [page, shown, download])
 
   const queue = useQuery({
-    queryKey: ['review-queue', reason, page],
-    queryFn: () => readReviewQueue({ reason: reason || undefined, page }),
+    queryKey: ['review-queue', shown, download, page],
+    queryFn: () => readReviewQueue({ group: shown || undefined, download, page }),
+    placeholderData: keepPreviousData,
   })
-  const refresh = async () => {
+  /**
+   * After a decision about these files. An open one hands over to the file after
+   * it, so that a run of single decisions does not go back to the list between.
+   */
+  const decided = async (ids: string[]) => {
     setSelected([])
-    await queries.invalidateQueries({ queryKey: ['review-queue'] })
-    await queries.invalidateQueries({ queryKey: ['review-queue-count'] })
+    if (openId && ids.includes(openId)) {
+      const listed = queue.data?.entries ?? []
+      const next = listed.slice(listed.findIndex((entry) => entry.id === openId)).find((entry) => !ids.includes(entry.id))
+      change({ entry: next?.id ?? null }, { replace: true, keepPage: true })
+    }
+    await Promise.all([
+      queries.invalidateQueries({ queryKey: ['review-queue'] }),
+      queries.invalidateQueries({ queryKey: ['review-queue-count'] }),
+    ])
   }
+  const failed = (error: unknown) => setFeedback({ tone: 'error', text: messageOf(error) })
+  const confirm = useMutation({
+    mutationFn: (entries: ReviewQueueEntry[]) => confirmReviewProposals(
+      entries.flatMap((entry) => entry.video ? [{ arrivingFileId: entry.id, videoId: entry.video.id }] : [])),
+    onSuccess: async (answer, asked) => {
+      setFeedback(confirmed(answer))
+      const refused = new Set(answer.refused.map((refusal) => refusal.arrivingFileId))
+      await decided(asked.map((entry) => entry.id).filter((id) => !refused.has(id)))
+    },
+    onError: failed,
+  })
   const dismiss = useMutation({
     mutationFn: dismissReviewEntries,
-    onSuccess: async (answer) => {
+    onSuccess: async (answer, ids) => {
       setFeedback({ tone: answer.outcome === 'Dismissed' ? 'notice' : 'error', text: answer.detail })
-      await refresh()
+      await decided(answer.outcome === 'Dismissed' ? ids : [])
     },
-    onError: (error) => setFeedback({ tone: 'error', text: messageOf(error) }),
+    onError: failed,
   })
   const previewDelete = useMutation({
     mutationFn: previewReviewDelete,
@@ -77,155 +96,128 @@ export function ReviewQueueScreen() {
       if (answer.outcome === 'Ready') setDeleteConfirmation(answer)
       else setFeedback({ tone: 'error', text: answer.detail })
     },
-    onError: (error) => setFeedback({ tone: 'error', text: messageOf(error) }),
+    onError: failed,
   })
   const remove = useMutation({
     mutationFn: deleteReviewEntries,
-    onSuccess: async (answer) => {
+    onSuccess: async (answer, ids) => {
       setDeleteConfirmation(null)
       setFeedback({ tone: answer.outcome === 'Deleted' ? 'notice' : 'error', text: answer.detail })
-      await refresh()
+      await decided(answer.outcome === 'Deleted' ? ids : [])
     },
-    onError: (error) => setFeedback({ tone: 'error', text: messageOf(error) }),
+    onError: failed,
   })
 
   const data = queue.data
-  const visibleIds = data?.entries.map((entry) => entry.id) ?? []
-  const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selected.includes(id))
-  const someVisibleSelected = visibleIds.some((id) => selected.includes(id))
-  const selectionBusy = dismiss.isPending || previewDelete.isPending || remove.isPending
-  const globalCount = Number(data?.globalCount ?? 0)
-  const matchingCount = Number(data?.total ?? 0)
-  const pages = Math.max(1, Math.ceil(matchingCount / Number(data?.pageSize ?? 24)))
-  const requestedEntry = parameters.get('entry')
-  const activeIndex = data?.entries.findIndex((entry) => entry.id === requestedEntry) ?? -1
-  const activeEntry = activeIndex >= 0 ? data?.entries[activeIndex] : data?.entries[0]
-  const visibleIndex = activeEntry ? data?.entries.findIndex((entry) => entry.id === activeEntry.id) ?? 0 : 0
-  const firstEntryId = data?.entries[0]?.id
-  useEffect(() => {
-    if (!firstEntryId || activeIndex >= 0) return
-    const next = new URLSearchParams(parameters)
-    next.set('entry', firstEntryId)
-    setParameters(next, { replace: true })
-  }, [activeIndex, firstEntryId, parameters, setParameters])
-  const setReason = (value: ArrivingFileReason | '') => {
-    const next = new URLSearchParams(parameters)
-    if (value) next.set('reason', value)
-    else next.delete('reason')
-    next.delete('page')
-    next.delete('entry')
-    setSelected([])
-    setFeedback(null)
-    setParameters(next)
+  const entries = data?.entries ?? []
+  const pages = data ? readPaged(data).pages : 1
+  const waiting = data ? Number(data.counts.proposed) + Number(data.counts.candidates) + Number(data.counts.library) : 0
+  const noMatch = Number(data?.counts.noMatch ?? 0)
+  const countOf = (group: Shown) => {
+    if (!data) return null
+    if (group === '') return download ? waiting + noMatch : waiting
+    return { Proposed: Number(data.counts.proposed), Candidates: Number(data.counts.candidates), Library: Number(data.counts.library), NoMatch: noMatch }[group]
   }
-  const goTo = (wanted: number) => {
+  // Rows of the list being left stay on the screen until the next one arrives,
+  // and nothing may be decided about them under the new list's heading.
+  const busy = queue.isPlaceholderData || confirm.isPending || dismiss.isPending || previewDelete.isPending || remove.isPending
+
+  // What is confirmed together is what one press selects. Only a list without
+  // any of it offers its whole page instead.
+  const proposed = entries.filter(isProposal)
+  const selectable = (proposed.length > 0 ? proposed : entries).map((entry) => entry.id)
+  const allSelected = selectable.length > 0 && selectable.every((id) => selected.includes(id))
+  const chosen = entries.filter((entry) => selected.includes(entry.id))
+  const canConfirm = chosen.length > 0 && chosen.every(isProposal)
+
+  const show = (id: string | null) => {
     const next = new URLSearchParams(parameters)
-    if (wanted <= 1) next.delete('page')
-    else next.set('page', String(wanted))
-    next.delete('entry')
-    setSelected([])
-    setParameters(next)
-    window.scrollTo({ top: 0 })
+    if (id) next.set('entry', id)
+    else next.delete('entry')
+    return `?${next}`
   }
-  const showEntry = (id: string) => {
-    const next = new URLSearchParams(parameters)
-    next.set('entry', id)
-    setParameters(next)
-  }
-  const toggleVisible = () => {
-    setSelected((held) => allVisibleSelected
-      ? held.filter((id) => !visibleIds.includes(id))
-      : [...new Set([...held, ...visibleIds])])
-  }
+  const active = groups.find((group) => group.value === shown)!
 
   return <main className={styles.screen} aria-busy={queue.isFetching}>
     <header className={styles.heading}>
-      <div>
-        <h1>Review Queue</h1>
-        <p>Identify files and decide what belongs in your Library.</p>
-      </div>
-      <span className={styles.quiet}>{reason ? `${matchingCount} matching · ${globalCount} open` : `${globalCount} open`}</span>
+      <h1>Review queue</h1>
+      {data && <span className={styles.quiet}>{waiting} waiting</span>}
     </header>
 
-    {(globalCount > 0 || reason) && <div className={styles.filters}>
-      <label className={styles.filterField} htmlFor="review-reason">Reason
-      <select id="review-reason" name="reason" className={styles.field} value={reason} onChange={(event) => setReason(event.target.value as ArrivingFileReason | '')}>
-        <option value="">All reasons</option>
-        {reasons.map((value) => <option value={value} key={value}>{reasonLabels[value]}</option>)}
-      </select></label>
-    </div>}
+    <div className={styles.reviewGroups} role="group" aria-label="Which files to show">
+      {groups.map(({ value, label }) => <button
+        aria-pressed={shown === value}
+        className={value === 'NoMatch' ? styles.reviewGroupApart : undefined}
+        key={value}
+        onClick={() => { setFeedback(null); change({ group: value, entry: null }) }}
+        type="button"
+      >{download && value === '' ? 'All' : label} <span>{countOf(value) ?? ''}</span></button>)}
+    </div>
+    <p className={styles.reviewLede}>
+      {download
+        ? <>Only the files of one Download are shown. <Link to="/review-queue">Show the whole queue</Link></>
+        : active.explanation}
+    </p>
 
-    {visibleIds.length > 0 && <div className={styles.selectionBar}>
+    {entries.length > 0 && <div className={styles.selectionBar}>
       <label className={styles.selectAll}>
         <SelectionCheckbox
-          ariaLabel="Select every file on this page"
-          checked={allVisibleSelected}
-          disabled={visibleIds.length === 0 || selectionBusy}
-          indeterminate={!allVisibleSelected && someVisibleSelected}
-          onChange={toggleVisible}
+          ariaLabel={proposed.length > 0 ? 'Select every proposed match on this page' : 'Select every file on this page'}
+          checked={allSelected}
+          disabled={busy}
+          indeterminate={!allSelected && chosen.length > 0}
+          onChange={() => setSelected(allSelected ? [] : selectable)}
         />
-        Select page
+        {proposed.length > 0 ? `Select all ${proposed.length} to confirm` : 'Select page'}
       </label>
-      <div className={styles.selectionActions}>
-        <button className={styles.button} disabled={selected.length === 0 || selectionBusy} onClick={() => dismiss.mutate(selected)}>
-          {dismiss.isPending ? 'Dismissing…' : 'Dismiss selected'}
+      {proposed.length > 0 && <button className={`${styles.button} ${styles.confirmButton}`} disabled={!canConfirm || busy} onClick={() => confirm.mutate(chosen)} type="button">
+        {confirm.isPending ? 'Confirming…' : canConfirm ? `Confirm ${chosen.length}` : 'Confirm selected'}
+      </button>}
+      {chosen.length > 0 && !canConfirm && proposed.length > 0 && <span className={styles.quiet}>The selection includes files without one proposed Video.</span>}
+      <div className={`${styles.selectionActions} ${styles.selectionRest}`}>
+        <button className={styles.button} disabled={chosen.length === 0 || busy} onClick={() => dismiss.mutate(selected)} type="button">
+          {dismiss.isPending ? 'Dismissing…' : 'Dismiss'}
         </button>
-        <button className={`${styles.button} ${styles.dangerButton}`} disabled={selected.length === 0 || selectionBusy} onClick={() => previewDelete.mutate(selected)}>
-          {previewDelete.isPending ? 'Checking files…' : 'Delete selected…'}
+        <button className={`${styles.button} ${styles.dangerButton}`} disabled={chosen.length === 0 || busy} onClick={() => previewDelete.mutate(selected)} type="button">
+          {previewDelete.isPending ? 'Checking files…' : 'Delete…'}
         </button>
       </div>
-      <span className={styles.quiet}>{selected.length} selected{queue.isFetching ? ' · Refreshing…' : ''}</span>
     </div>}
 
     {feedback && <p className={feedback.tone === 'error' ? styles.error : styles.notice} role="status">{feedback.text}</p>}
     {queue.isError && <p className={styles.error} role="alert">The Review Queue could not be read.</p>}
-    {data && <PageNotice page={page} pages={pages} pending={queue.isFetching} />}
-    {page <= pages && data?.entries.length === 0 && <div className={styles.empty}>
-      <strong>{globalCount > 0 ? 'No Arriving Files match this reason.' : 'Nothing needs review.'}</strong>
-      <p>{globalCount > 0
-        ? 'Choose another reason to see the files waiting for a decision.'
-        : 'Files that need your decision will appear here.'}</p>
-      {reason && <p><button className={styles.button} type="button" onClick={() => setReason('')}>Clear reason filter</button></p>}
-      {globalCount === 0 && <p><Link to="/library">View Library</Link> · <Link to="/status">Check Status</Link></p>}
-    </div>}
-    {activeEntry && data && <div className={styles.reviewWorkspace}>
-      <nav className={styles.reviewRail} aria-label="Review Queue entries">
-        {data.entries.map((entry, index) => <div className={`${styles.reviewRailItem} ${entry.id === activeEntry.id ? styles.reviewRailItemActive : ''}`} key={entry.id}>
-          <SelectionCheckbox
-            ariaLabel={`Select ${entry.fileName}`}
-            checked={selected.includes(entry.id)}
-            disabled={selectionBusy}
-            onChange={() => setSelected((held) => held.includes(entry.id) ? held.filter((id) => id !== entry.id) : [...held, entry.id])}
-          />
-          <button type="button" onClick={() => showEntry(entry.id)}>
-            <span className={styles.reviewRailNumber}>{(page - 1) * Number(data.pageSize) + index + 1}</span>
-            <span className={styles.reviewRailBody}>
-              <strong>{entry.video?.title ?? entry.fileName}</strong>
-              <span>{entry.fileName}</span>
-              <small>{reasonLabels[entry.reason]}{entry.runtimeSeconds != null ? ` · ${formatDuration(Number(entry.runtimeSeconds))}` : ''}{entry.quality ? ` · ${entry.quality}` : ''}</small>
-            </span>
-          </button>
-        </div>)}
-      </nav>
-      <ReviewDetail
-        entry={activeEntry}
-        key={activeEntry.id}
-        position={(page - 1) * Number(data.pageSize) + visibleIndex + 1}
-        total={Number(data.total)}
-        busy={selectionBusy}
-        onChanged={refresh}
-        onDelete={() => previewDelete.mutate([activeEntry.id])}
-        onDismiss={() => dismiss.mutate([activeEntry.id])}
-        onFeedback={setFeedback}
-      />
+    {data && !queue.isPlaceholderData && <PageNotice page={page} pages={pages} />}
+    {data && !queue.isPlaceholderData && page <= pages && entries.length === 0 && <div className={styles.empty}>
+      <strong>{waiting === 0 && shown !== 'NoMatch' ? 'Nothing is waiting for you.' : 'No files here.'}</strong>
+      {shown === '' && noMatch > 0 && <p>{noMatch} file{noMatch === 1 ? ' has' : 's have'} no match at prdb. <Link to="?group=NoMatch">Show {noMatch === 1 ? 'it' : 'them'}</Link></p>}
+      {shown !== '' && waiting > 0 && <p><Link to="/review-queue">Show everything waiting for you</Link></p>}
+      {waiting === 0 && <p><Link to="/library">View Library</Link> · <Link to="/status">Check Status</Link></p>}
     </div>}
 
-    {data && page <= pages && Number(data.total) > Number(data.pageSize) && <QueuePager
-      page={page}
-      pageSize={Number(data.pageSize)}
-      total={Number(data.total)}
-      onPage={goTo}
-    />}
+    <ol className={styles.reviewList}>
+      {entries.map((entry) => <li key={entry.id}>
+        {entry.id === openId
+          ? <ReviewDetail
+            entry={entry}
+            busy={busy}
+            closeTo={show(null)}
+            onChanged={() => decided([entry.id])}
+            onDelete={() => previewDelete.mutate([entry.id])}
+            onDismiss={() => dismiss.mutate([entry.id])}
+            onFeedback={setFeedback}
+          />
+          : <ReviewRow
+            entry={entry}
+            busy={busy}
+            openTo={show(entry.id)}
+            selected={selected.includes(entry.id)}
+            onConfirm={() => confirm.mutate([entry])}
+            onSelect={() => setSelected((held) => held.includes(entry.id) ? held.filter((id) => id !== entry.id) : [...held, entry.id])}
+          />}
+      </li>)}
+    </ol>
+
+    {data && <Pager busy={queue.isFetching} goTo={goTo} page={page} pages={pages} />}
 
     {deleteConfirmation && <ConfirmationDialog
       title="Delete video files permanently?"
@@ -244,20 +236,60 @@ export function ReviewQueueScreen() {
   </main>
 }
 
+/**
+ * One file beside the Video prdb proposes for it: enough on one row to say yes
+ * without opening anything, because that is what is done with most of them.
+ */
+function ReviewRow({ entry, selected, busy, openTo, onSelect, onConfirm }: {
+  entry: ReviewQueueEntry
+  selected: boolean
+  busy: boolean
+  openTo: string
+  onSelect: () => void
+  onConfirm: () => void
+}) {
+  const proposal = isProposal(entry)
+  return <article className={`${styles.reviewRow} ${selected ? styles.reviewRowSelected : ''}`}>
+    <SelectionCheckbox ariaLabel={`Select ${entry.fileName}`} checked={selected} disabled={busy} onChange={onSelect} />
+    {entry.video && <div className={styles.reviewRowArtwork}>
+      {entry.video.artworkId != null
+        ? <Artwork videoId={entry.video.artworkId} title={entry.video.title} frameClassName={styles.reviewArtwork} imageClassName={styles.reviewArtworkImage} absentClassName={styles.reviewArtworkAbsent} />
+        : <span className={`${styles.reviewArtwork} ${styles.reviewArtworkAbsent}`}>No artwork</span>}
+    </div>}
+    <div className={styles.reviewRowBody}>
+      {entry.video && <div>
+        <h2><Link preventScrollReset to={openTo}>{entry.video.title}</Link></h2>
+        <p>{[entry.video.site, entry.video.releaseDate ? formatDate(entry.video.releaseDate) : null, consensus(entry.video)].filter(Boolean).join(' · ')}</p>
+      </div>}
+      <div className={styles.reviewRowFile}>
+        {entry.video ? <strong>{entry.fileName}</strong> : <h2><Link preventScrollReset to={openTo}>{entry.fileName}</Link></h2>}
+        <p>{fileFacts(entry)}</p>
+      </div>
+      <ContactSheet entry={entry} />
+    </div>
+    <div className={styles.reviewRowActions}>
+      <span className={`${styles.badge} ${proposal ? styles.proposalBadge : styles.reasonBadge}`}>{standing(entry)}</span>
+      {proposal && entry.matchedBy && <small>by {matchedByLabel(entry.matchedBy)}</small>}
+      {proposal && entry.filedFile && <small className={styles.reviewRowWarning}>Already in Library at {entry.filedFile.quality}</small>}
+      {entry.video?.catalogueNotice && <small className={styles.reviewRowWarning}>No longer available at prdb</small>}
+      {proposal && <button aria-label={`Confirm ${entry.fileName} as ${entry.video!.title}`} className={`${styles.button} ${styles.primaryButton}`} disabled={busy} onClick={onConfirm} type="button">Confirm</button>}
+      <Link className={styles.button} preventScrollReset to={openTo}>{proposal ? 'Details' : entry.group === 'Candidates' ? 'Choose Video' : entry.actingAction === 'FileAs' ? 'Search prdb' : 'Decide'}</Link>
+    </div>
+  </article>
+}
+
 function ReviewDetail({
   entry,
-  position,
-  total,
   busy,
+  closeTo,
   onChanged,
   onDelete,
   onDismiss,
   onFeedback,
 }: {
   entry: ReviewQueueEntry
-  position: number
-  total: number
   busy: boolean
+  closeTo: string
   onChanged: () => Promise<void>
   onDelete: () => void
   onDismiss: () => void
@@ -275,15 +307,16 @@ function ReviewDetail({
     onSuccess: async (answer) => {
       setConfirmation(null)
       if (!answer) return
-      onFeedback({ tone: answer.outcome === 'QueuedForFiling' || answer.outcome === 'QueuedForReplacement' ? 'notice' : 'error', text: answer.detail })
-      await onChanged()
+      const decided = answer.outcome === 'QueuedForFiling' || answer.outcome === 'QueuedForReplacement'
+      onFeedback({ tone: decided ? 'notice' : 'error', text: answer.detail })
+      if (decided) await onChanged()
     },
     onError: (error) => onFeedback({ tone: 'error', text: messageOf(error) }),
   })
   return <article className={`${styles.panel} ${styles.reviewDetail}`}>
     <header className={styles.reviewDetailHeader}>
-      <span className={`${styles.badge} ${styles.reasonBadge}`}>{reasonLabels[entry.reason]}</span>
-      <strong>{position} of {total}</strong>
+      <span className={`${styles.badge} ${isProposal(entry) ? styles.proposalBadge : styles.reasonBadge}`}>{standing(entry)}</span>
+      <Link className={styles.button} preventScrollReset to={closeTo}>Close</Link>
     </header>
 
     <section className={styles.reviewVisuals}>
@@ -319,15 +352,15 @@ function ReviewDetail({
         <dl className={styles.comparisonFacts}>
           <ComparisonFact label="Site">{entry.video?.site ?? 'Unknown'}</ComparisonFact>
           <ComparisonFact label="Released">{entry.video?.releaseDate ? formatDate(entry.video.releaseDate) : 'Unknown'}</ComparisonFact>
-          <ComparisonFact label="Runtime">{entry.video?.consensusRuntimeMs != null ? `${formatDuration(Math.round(Number(entry.video.consensusRuntimeMs) / 1000))} consensus` : 'Unknown'}</ComparisonFact>
+          <ComparisonFact label="Runtime">{(entry.video && consensus(entry.video)) ?? 'Unknown'}</ComparisonFact>
           <ComparisonFact label="Identification">{entry.confidence ? `${confidenceLabel(entry.confidence)}${entry.matchedBy ? ` · by ${matchedByLabel(entry.matchedBy)}` : ''}` : 'None'}</ComparisonFact>
         </dl>
       </div>
     </section>
 
     <p className={styles.identificationCallout}>
-      <strong>{entry.confidence ? confidenceLabel(entry.confidence) : reasonLabels[entry.reason]}</strong>
-      <span>{reasonDescriptions[entry.reason]}</span>
+      <strong>{standing(entry)}</strong>
+      <span>{explanationOf(entry)}</span>
     </p>
 
     {automaticIdentification[entry.automaticIdentification] && (
@@ -379,7 +412,7 @@ function ReviewDetail({
       <button className={styles.button} disabled={busy || act.isPending} onClick={onDismiss}>Dismiss</button>
       <button className={`${styles.button} ${styles.dangerButton}`} disabled={busy || act.isPending} onClick={onDelete}>Delete file…</button>
       {entry.actingAction === 'FileAs' && entry.video && <button className={styles.button} disabled={act.isPending} onClick={() => setShowPicker((shown) => !shown)}>{showPicker ? 'Hide search' : 'Search another Video'}</button>}
-      {entry.actingAction === 'FileAs' && entry.video && <button className={`${styles.button} ${styles.primaryButton}`} disabled={act.isPending} onClick={() => act.mutate(entry.video!)}>{act.isPending ? 'Filing…' : 'File as this Video'}</button>}
+      {entry.actingAction === 'FileAs' && entry.video && <button className={`${styles.button} ${styles.primaryButton}`} disabled={act.isPending} onClick={() => act.mutate(entry.video!)}>{act.isPending ? 'Confirming…' : 'Confirm this Video'}</button>}
       {entry.actingAction && entry.actingAction !== 'FileAs' && <button className={`${styles.button} ${styles.primaryButton}`} disabled={act.isPending} onClick={() => setConfirmation(entry.actingAction as 'Replace' | 'FileAsOnlyCopy')}>
         {entry.actingAction === 'Replace' ? 'Replace filed copy…' : 'File as only copy…'}
       </button>}
@@ -387,15 +420,65 @@ function ReviewDetail({
   </article>
 }
 
+/**
+ * ADR 0053 has one bounded decode per file looked at. A list shows many files,
+ * so the sheets take turns: only rows near the screen ask, two at a time, which
+ * also leaves the browser connections for the decision itself.
+ */
+const decodesAtOnce = 2
+const decodesWaiting: (() => void)[] = []
+let decodesRunning = 0
+
+function takeDecodeTurn(start: () => void): () => void {
+  let state: 'waiting' | 'running' | 'left' = 'waiting'
+  const run = () => {
+    state = 'running'
+    decodesRunning += 1
+    start()
+  }
+  if (decodesRunning < decodesAtOnce) run()
+  else decodesWaiting.push(run)
+
+  return () => {
+    if (state === 'waiting') decodesWaiting.splice(decodesWaiting.indexOf(run), 1)
+    if (state === 'running') {
+      decodesRunning -= 1
+      decodesWaiting.shift()?.()
+    }
+    state = 'left'
+  }
+}
+
 function ContactSheet({ entry }: { entry: ReviewQueueEntry }) {
-  const [failed, setFailed] = useState(false)
-  if (!entry.isOnDisk || entry.runtimeSeconds == null || failed) {
+  const frame = useRef<HTMLSpanElement>(null)
+  const [near, setNear] = useState(false)
+  const [turn, setTurn] = useState(false)
+  const [outcome, setOutcome] = useState<'pending' | 'shown' | 'failed'>('pending')
+  const readable = entry.isOnDisk && entry.runtimeSeconds != null
+
+  useEffect(() => {
+    if (!frame.current) return
+    const observer = new IntersectionObserver(([seen]) => setNear(seen.isIntersecting), { rootMargin: '200px' })
+    observer.observe(frame.current)
+    return () => observer.disconnect()
+  }, [readable])
+
+  useEffect(() => {
+    if (!near || !readable || outcome !== 'pending') return
+    const leave = takeDecodeTurn(() => setTurn(true))
+    return () => {
+      leave()
+      setTurn(false)
+    }
+  }, [near, readable, outcome])
+
+  if (!readable || outcome === 'failed') {
     return <span className={styles.contactSheetAbsent}>{entry.isOnDisk ? 'Visual preview unavailable' : 'File missing'}</span>
   }
 
-  return <span className={styles.contactSheet}>
-    <img src={reviewContactSheetUrl(entry.id)} alt={`Five frames sampled from ${entry.fileName}`} onError={() => setFailed(true)} />
-    <span aria-hidden="true"><small>10%</small><small>30%</small><small>50%</small><small>70%</small><small>90%</small></span>
+  return <span className={styles.contactSheet} ref={frame}>
+    {(turn || outcome === 'shown') && <img src={reviewContactSheetUrl(entry.id)} alt={`Five frames sampled from ${entry.fileName}`} onLoad={() => setOutcome('shown')} onError={() => setOutcome('failed')} />}
+    {outcome === 'shown' && <span aria-hidden="true"><small>10%</small><small>30%</small><small>50%</small><small>70%</small><small>90%</small></span>}
   </span>
 }
 
@@ -512,16 +595,6 @@ function Picker({ idPrefix, candidates, disabled, onPick }: { idPrefix: string; 
   </section>
 }
 
-function QueuePager({ page, pageSize, total, onPage }: { page: number; pageSize: number; total: number; onPage: (page: number) => void }) {
-  const start = (page - 1) * pageSize + 1
-  const end = Math.min(page * pageSize, total)
-  return <nav className={styles.pager} aria-label="Review Queue pages">
-    <button className={styles.button} disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</button>
-    <span>{start}–{end} of {total}</span>
-    <button className={styles.button} disabled={end >= total} onClick={() => onPage(page + 1)}>Next</button>
-  </nav>
-}
-
 function SelectionCheckbox({ ariaLabel, checked, disabled = false, indeterminate = false, onChange }: { ariaLabel: string; checked: boolean; disabled?: boolean; indeterminate?: boolean; onChange: () => void }) {
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -606,6 +679,56 @@ function FilePictures({ pictures }: { pictures: ReviewQueueEntry['pictures'] }) 
       </div>
     </figure>
   )
+}
+
+function isProposal(entry: ReviewQueueEntry) {
+  return entry.group === 'Proposed' && entry.video != null
+}
+
+/** Where a file stands, in the words of what is asked of the person. */
+function standing(entry: ReviewQueueEntry) {
+  if (entry.group === 'Proposed') return entry.confidence ? confidenceLabel(entry.confidence) : 'Proposed'
+  if (entry.group === 'Candidates') return `${entry.candidates.length} possible Videos`
+  if (entry.reason === 'IdenticalFile') return 'Identical file in Library'
+  if (entry.reason === 'Duplicate') return 'Already in Library'
+  if (entry.reason === 'EntryMissing') return 'Library copy missing'
+  return entry.reason === 'UnreadableQuality' ? 'Unreadable quality' : 'No match'
+}
+
+function explanationOf(entry: ReviewQueueEntry) {
+  if (entry.group === 'Proposed') return 'prdb proposes this Video, but is not certain enough for the file to be filed unasked.'
+  if (entry.group === 'Candidates') return 'These Videos fit equally well. Choose the one this file belongs to.'
+  if (entry.reason === 'IdenticalFile') return 'An identical file is already in the Library.'
+  if (entry.reason === 'Duplicate') return 'The Library already holds this Video at the same quality.'
+  if (entry.reason === 'EntryMissing') return 'The recorded Library copy is no longer present on disk.'
+  return entry.reason === 'UnreadableQuality'
+    ? 'No quality could be read from this file, so it cannot be filed.'
+    : 'prdb names no Video for this file. Search for it below if you know which one it is.'
+}
+
+function confirmed(answer: ReviewConfirmVerdict): Feedback {
+  const count = Number(answer.confirmed)
+  const done = count > 0 ? `${count} file${count === 1 ? '' : 's'} confirmed and queued for filing.` : ''
+  if (answer.refused.length === 0) return { tone: 'notice', text: done }
+  const first = answer.refused.slice(0, 3).map((refusal) => `${refusal.fileName ?? 'One entry'}: ${refusal.detail}`).join(' ')
+  const more = answer.refused.length > 3 ? ` And ${answer.refused.length - 3} more.` : ''
+  return { tone: 'error', text: `${done} ${answer.refused.length} not confirmed. ${first}${more}`.trim() }
+}
+
+function fileFacts(entry: ReviewQueueEntry) {
+  return [
+    entry.runtimeSeconds != null ? formatDuration(Number(entry.runtimeSeconds)) : 'Unknown runtime',
+    entry.quality,
+    entry.videoCodec ? codecLabel(entry.videoCodec) : null,
+    formatBytes(entry.sizeBytes),
+  ].filter(Boolean).join(' · ')
+}
+
+/** With its sample size, because a median of two is not a median of twelve (ADR 0031). */
+function consensus(video: ReviewVideo) {
+  if (video.consensusRuntimeMs == null) return null
+  const files = video.consensusRuntimeFileCount == null ? '' : ` (median of ${video.consensusRuntimeFileCount})`
+  return `${formatDuration(Math.round(Number(video.consensusRuntimeMs) / 1000))}${files}`
 }
 
 function confidenceLabel(confidence: string) {

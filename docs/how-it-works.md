@@ -133,11 +133,18 @@ rename it into place, and only then delete the source. The entry receives
 to date without renaming a recorded Video File.
 
 Anything that cannot safely proceed waits in **Review queue** with its evidence
-and one reason. Every row can be dismissed or its exact Video File deleted;
-Unidentified, Duplicate and Entry Missing add only their reason-specific File
-as, Replace or File as only copy action. **Library** shows only held entries and
-their qualities, and **Operation log** exposes the immutable Filed, Replaced,
-Deleted and Tidied acts.
+and one reason. Files prdb names one Video for come first, with their frames
+beside that Video, and can be confirmed together, a page at a time. Files with
+several possible Videos and files that conflict with the Library are decided one
+by one: choose the Video, Replace, or File as only copy. Every row can be
+dismissed or its exact Video File deleted. Files prdb names no Video for, or
+whose quality could not be read, are kept under **No match** and are not counted
+as waiting; search prdb there to name the Video yourself. prdb is asked again
+about the files it did not know, first after a day and later once a week. As
+soon as it names a Video, the file is filed or moves to the files to confirm.
+
+**Library** shows only held entries and their qualities, and **Operation log**
+exposes the immutable Filed, Replaced, Deleted and Tidied acts.
 
 After all Video Files in a directory-shaped SABnzbd storage have reached a
 decision, tidy-up removes only `.nfo`, `.par2`, `.sfv`, `.srr`, `.url`, `.txt`,
@@ -218,7 +225,9 @@ off until enabled. The receiver must accept JSON POSTs, for example:
 {"source":"prdb-fab","state":"Attention needed","stages":[{"stage":"download","gaps":1}],"reviewFiles":3}
 ```
 
-The state becomes `Recovered` when no current Gaps or Review Queue files remain.
+`reviewFiles` counts the files waiting for a decision, without those under **No
+match**. The state becomes `Recovered` when no current Gaps and no such files
+remain.
 Brakes are excluded. Only changed states are delivered, with at least 30 minutes
 between successful messages. Failure is visible in Settings and Status and is
 retried. A crash after the receiver accepts a message can cause a duplicate;

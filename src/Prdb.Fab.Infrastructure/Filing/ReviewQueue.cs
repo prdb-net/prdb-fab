@@ -11,25 +11,36 @@ public sealed class ReviewQueue(FabDbContext context, PreviewHashEvidence eviden
 {
     public const int APage = 50;
 
+    /// <param name="group">
+    /// One of ADR 0069's groups. Without one, everything waiting for a person —
+    /// or, for one Download, everything it left open, because whoever follows a
+    /// Download here is asking about that Download and not about the queue.
+    /// </param>
     public async Task<ReviewQueuePage> ReadAsync(
-        ArrivingFileReason? reason,
+        ReviewQueueGroup? group,
         Guid? downloadId,
         int page,
         CancellationToken cancellationToken = default)
     {
         var wanted = Paging.Wanted(page);
-        var open = context.ArrivingFiles
-            .AsNoTracking()
-            .Where(row => row.Reason != null);
+        IQueryable<ArrivingFileRow> InScope(IQueryable<ArrivingFileRow> rows) =>
+            downloadId is null ? rows : rows.Where(row => row.DownloadId == downloadId);
 
-        if (reason is not null) open = open.Where(row => row.Reason == reason);
-        if (downloadId is not null) open = open.Where(row => row.DownloadId == downloadId);
+        var open = InScope(group is { } one ? context.ReviewGroup(one)
+            : downloadId is null ? context.ReviewWaiting()
+            : context.ArrivingFiles.Where(row => row.Reason != null)).AsNoTracking();
 
+        var counts = new ReviewQueueCounts(
+            await InScope(context.ReviewGroup(ReviewQueueGroup.Proposed)).CountAsync(cancellationToken),
+            await InScope(context.ReviewGroup(ReviewQueueGroup.Candidates)).CountAsync(cancellationToken),
+            await InScope(context.ReviewGroup(ReviewQueueGroup.Library)).CountAsync(cancellationToken),
+            await InScope(context.ReviewGroup(ReviewQueueGroup.NoMatch)).CountAsync(cancellationToken));
         var total = await open.CountAsync(cancellationToken);
-        var globalCount = await context.ArrivingFiles.CountAsync(
-            row => row.Reason != null,
-            cancellationToken);
-        // Newest first, and the id is the only key that can say so: an
+        // What prdb names comes first: it is the ordinary entry, it is decided
+        // at a glance, and it is what is confirmed together. The rest follow in
+        // the order the groups are offered.
+        //
+        // Within that, newest first, and the id is the only key that can say so: an
         // ArrivingFile carries no timestamp. It works because every one of them
         // is created with Guid.CreateVersion7, whose leading bits are the
         // creation instant, so the descending id order is the arrival order and
@@ -37,7 +48,14 @@ public sealed class ReviewQueue(FabDbContext context, PreviewHashEvidence eviden
         // places between two reads. Anything that stops minting these ids that
         // way has to give this query a time column instead.
         var arrivals = await open
-            .OrderByDescending(row => row.Id)
+            .OrderBy(row =>
+                row.Reason == ArrivingFileReason.Unidentified && row.VideoId != null ? 0
+                : row.Reason == ArrivingFileReason.Unidentified
+                    && context.ArrivingFileCandidates.Any(candidate => candidate.ArrivingFileId == row.Id) ? 1
+                : row.Reason == ArrivingFileReason.Unidentified
+                    || row.Reason == ArrivingFileReason.UnreadableQuality ? 3
+                : 2)
+            .ThenByDescending(row => row.Id)
             .Skip(Paging.Skip(wanted, APage))
             .Take(APage)
             .ToListAsync(cancellationToken);
@@ -48,7 +66,7 @@ public sealed class ReviewQueue(FabDbContext context, PreviewHashEvidence eviden
             entries.Add(await EntryAsync(arrival, cancellationToken));
         }
 
-        return new ReviewQueuePage(entries, wanted, APage, total, globalCount);
+        return new ReviewQueuePage(entries, wanted, APage, total, counts);
     }
 
     public async Task<ReviewSelectionPreview> PreviewAsync(
@@ -228,6 +246,7 @@ public sealed class ReviewQueue(FabDbContext context, PreviewHashEvidence eviden
         return new ReviewQueueEntry(
             arrival.Id,
             arrival.Reason!.Value,
+            ReviewQueueGroups.Of(arrival.Reason.Value, arrival.VideoId is not null, candidates.Count > 0),
             ReviewQueueActions.For(arrival.Reason.Value),
             arrival.ArrivedName,
             arrival.SourcePath,
@@ -373,6 +392,7 @@ public sealed record ReviewVideo(
 public sealed record ReviewQueueEntry(
     Guid Id,
     ArrivingFileReason Reason,
+    ReviewQueueGroup Group,
     ReviewQueueAction? ActingAction,
     string FileName,
     string Path,
@@ -411,4 +431,7 @@ public sealed record ReviewQueuePage(
     int Page,
     int PageSize,
     int Total,
-    int GlobalCount);
+    ReviewQueueCounts Counts);
+
+/// <summary>How many open entries each of ADR 0069's groups holds.</summary>
+public sealed record ReviewQueueCounts(int Proposed, int Candidates, int Library, int NoMatch);

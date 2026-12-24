@@ -67,15 +67,15 @@ public static class FilingEndpoints
         review.MapGet("/", async (
             ReviewQueue queue,
             CancellationToken cancellationToken,
-            ArrivingFileReason? reason = null,
+            ReviewQueueGroup? group = null,
             Guid? download = null,
             int page = 1) =>
-            TypedResults.Ok(await queue.ReadAsync(reason, download, page, cancellationToken)));
+            TypedResults.Ok(await queue.ReadAsync(group, download, page, cancellationToken)));
         review.MapGet("/count", async (
             FabDbContext context,
             CancellationToken cancellationToken) =>
             TypedResults.Ok(new ReviewQueueCount(
-                await context.ArrivingFiles.CountAsync(row => row.Reason != null, cancellationToken))));
+                await context.ReviewWaiting().CountAsync(cancellationToken))));
         review.MapGet("/videos", async (
             ReviewVideoSearch searcher,
             CancellationToken cancellationToken,
@@ -100,6 +100,11 @@ public static class FilingEndpoints
             ReviewQueue queue,
             CancellationToken cancellationToken) =>
             TypedResults.Ok(await queue.DismissAsync(request.ArrivingFileIds, cancellationToken)));
+        review.MapPost("/confirm", async (
+            ReviewConfirmRequest request,
+            ReviewDecisions decisions,
+            CancellationToken cancellationToken) =>
+            TypedResults.Ok(await decisions.ConfirmAsync(request.Proposals, cancellationToken)));
         review.MapPost("/{arrivingFileId:guid}/file-as", async (
             Guid arrivingFileId,
             FileAsRequest request,
@@ -206,6 +211,7 @@ public sealed record IdentificationSettingsVerdict(
 public sealed record LibrarySettingsRequest(bool DeleteLeftovers);
 public sealed record LibraryEntryDeleteRequest(IReadOnlyList<Guid> VideoFileIds);
 public sealed record ReviewSelectionRequest(IReadOnlyList<Guid> ArrivingFileIds);
+public sealed record ReviewConfirmRequest(IReadOnlyList<ReviewProposal> Proposals);
 public sealed record FileAsRequest(Guid VideoId);
 public sealed record ReviewQueueCount(int Open);
 

@@ -265,6 +265,12 @@ there the answer is yes. It is read as a `COUNT` over an indexed column rather
 than kept as a running total — a second place the truth lives drifts, and
 ADR 0012's requirement was that it not be computed from the filesystem.
 
+(*Superseded by
+[ADR 0069](0069-the-review-queue-counts-what-can-be-decided-and-proposals-are-confirmed-together.md)
+in three points of this section: the filter is on what can be decided rather than
+on the reason, entries nothing can be assigned to are not counted, and what prdb
+proposes is confirmed for several files at once.*)
+
 **A full queue is never a Gap and never a Brake.** Nothing is broken and nothing
 is being withheld by configuration; it is work waiting for a person. The gate
 Brake ADR 0018 already carries is untouched by this.

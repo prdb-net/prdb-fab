@@ -960,6 +960,18 @@ export interface components {
       refusedRoot: null | components["schemas"]["BackupRoot"]
       writtenBy: null | string
     }
+    ReviewConfirmRefusal: {
+      arrivingFileId: string
+      fileName: null | string
+      detail: string
+    }
+    ReviewConfirmRequest: {
+      proposals: components["schemas"]["ReviewProposal"][]
+    }
+    ReviewConfirmVerdict: {
+      confirmed: number | string
+      refused: components["schemas"]["ReviewConfirmRefusal"][]
+    }
     ReviewDecisionOutcome: "SelectionChanged" | "CannotAct" | "VideoNotFound" | "QueuedForFiling" | "QueuedForReplacement"
     ReviewDecisionVerdict: {
       outcome: components["schemas"]["ReviewDecisionOutcome"]
@@ -979,13 +991,24 @@ export interface components {
       version: string
       sprite: boolean
     }
+    ReviewProposal: {
+      arrivingFileId: string
+      videoId: string
+    }
     ReviewQueueAction: "FileAs" | "Replace" | "FileAsOnlyCopy" | null
     ReviewQueueCount: {
       open: number | string
     }
+    ReviewQueueCounts: {
+      proposed: number | string
+      candidates: number | string
+      library: number | string
+      noMatch: number | string
+    }
     ReviewQueueEntry: {
       id: string
       reason: components["schemas"]["ArrivingFileReason"]
+      group: components["schemas"]["ReviewQueueGroup"]
       actingAction: null | components["schemas"]["ReviewQueueAction"]
       fileName: string
       path: string
@@ -1008,12 +1031,13 @@ export interface components {
       automaticIdentification: components["schemas"]["PreviewHashOutcome"]
       pictures: components["schemas"]["ReviewPicture"][]
     }
+    ReviewQueueGroup: "Proposed" | "Candidates" | "Library" | "NoMatch"
     ReviewQueuePage: {
       entries: components["schemas"]["ReviewQueueEntry"][]
       page: number | string
       pageSize: number | string
       total: number | string
-      globalCount: number | string
+      counts: components["schemas"]["ReviewQueueCounts"]
     }
     ReviewSelectionFile: {
       id: string

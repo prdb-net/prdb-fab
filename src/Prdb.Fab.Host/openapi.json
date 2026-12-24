@@ -2955,10 +2955,10 @@
         ],
         "parameters": [
           {
-            "name": "reason",
+            "name": "group",
             "in": "query",
             "schema": {
-              "$ref": "#/components/schemas/ArrivingFileReason"
+              "$ref": "#/components/schemas/ReviewQueueGroup"
             }
           },
           {
@@ -3179,6 +3179,35 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReviewSelectionVerdict"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/review-queue/confirm": {
+      "post": {
+        "tags": [
+          "Filing"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewConfirmVerdict"
                 }
               }
             }
@@ -9343,6 +9372,66 @@
           }
         }
       },
+      "ReviewConfirmRefusal": {
+        "required": [
+          "arrivingFileId",
+          "fileName",
+          "detail"
+        ],
+        "type": "object",
+        "properties": {
+          "arrivingFileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fileName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      },
+      "ReviewConfirmRequest": {
+        "required": [
+          "proposals"
+        ],
+        "type": "object",
+        "properties": {
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewProposal"
+            }
+          }
+        }
+      },
+      "ReviewConfirmVerdict": {
+        "required": [
+          "confirmed",
+          "refused"
+        ],
+        "type": "object",
+        "properties": {
+          "confirmed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "refused": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewConfirmRefusal"
+            }
+          }
+        }
+      },
       "ReviewDecisionOutcome": {
         "enum": [
           "SelectionChanged",
@@ -9427,6 +9516,23 @@
           }
         }
       },
+      "ReviewProposal": {
+        "required": [
+          "arrivingFileId",
+          "videoId"
+        ],
+        "type": "object",
+        "properties": {
+          "arrivingFileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "videoId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "ReviewQueueAction": {
         "enum": [
           "FileAs",
@@ -9451,10 +9557,54 @@
           }
         }
       },
+      "ReviewQueueCounts": {
+        "required": [
+          "proposed",
+          "candidates",
+          "library",
+          "noMatch"
+        ],
+        "type": "object",
+        "properties": {
+          "proposed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "candidates": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "library": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "noMatch": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "ReviewQueueEntry": {
         "required": [
           "id",
           "reason",
+          "group",
           "actingAction",
           "fileName",
           "path",
@@ -9485,6 +9635,9 @@
           },
           "reason": {
             "$ref": "#/components/schemas/ArrivingFileReason"
+          },
+          "group": {
+            "$ref": "#/components/schemas/ReviewQueueGroup"
           },
           "actingAction": {
             "oneOf": [
@@ -9631,13 +9784,21 @@
           }
         }
       },
+      "ReviewQueueGroup": {
+        "enum": [
+          "Proposed",
+          "Candidates",
+          "Library",
+          "NoMatch"
+        ]
+      },
       "ReviewQueuePage": {
         "required": [
           "entries",
           "page",
           "pageSize",
           "total",
-          "globalCount"
+          "counts"
         ],
         "type": "object",
         "properties": {
@@ -9671,13 +9832,8 @@
             ],
             "format": "int32"
           },
-          "globalCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
+          "counts": {
+            "$ref": "#/components/schemas/ReviewQueueCounts"
           }
         }
       },

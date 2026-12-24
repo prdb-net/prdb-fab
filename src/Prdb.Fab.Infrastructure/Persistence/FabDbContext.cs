@@ -145,6 +145,8 @@ public sealed class FabDbContext(DbContextOptions<FabDbContext> options) : DbCon
 
     public DbSet<ArrivingFileCandidateRow> ArrivingFileCandidates => Set<ArrivingFileCandidateRow>();
 
+    public DbSet<UnmatchedFileRow> UnmatchedFiles => Set<UnmatchedFileRow>();
+
     public DbSet<ConfirmedAssignmentRow> ConfirmedAssignments => Set<ConfirmedAssignmentRow>();
 
     public DbSet<ReportedStateRow> ReportedStates => Set<ReportedStateRow>();
@@ -1014,6 +1016,17 @@ public sealed class FabDbContext(DbContextOptions<FabDbContext> options) : DbCon
             candidate.Declares(AccountClass.AccountFree);
             candidate.HasIndex(row => row.VideoId);
             candidate.HasOne<ArrivingFileRow>()
+                .WithMany()
+                .HasForeignKey(row => row.ArrivingFileId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<UnmatchedFileRow>(unmatched =>
+        {
+            unmatched.ToTable("unmatched_file");
+            unmatched.HasKey(row => row.ArrivingFileId);
+            unmatched.Declares(AccountClass.AccountFree);
+            unmatched.HasOne<ArrivingFileRow>()
                 .WithMany()
                 .HasForeignKey(row => row.ArrivingFileId)
                 .OnDelete(DeleteBehavior.Cascade);

@@ -70,7 +70,7 @@ export function CollectionScreen() {
           <p><Link className={`${formStyles.button} ${formStyles.primaryButton}`} to="/downloads">View downloads</Link></p>
         </>}
         {!empty && held.phase !== 'Ready' && <p>Approved files move into the sorted Library. Across filesystems, prdb-fab copies, verifies and then deletes the source. Duplicates and unresolved files stay in place until you decide.</p>}
-        {Number(held.unresolved) > 0 && <p><Link to="/review-queue">Resolve unidentified files in the Review Queue</Link>, or explicitly leave them in place. An unidentified file cannot reliably prevent a later duplicate Download.</p>}
+        {Number(held.unresolved) > 0 && <p><Link to="/review-queue">Resolve unidentified files in the Review Queue</Link>, or explicitly leave them in place. Files prdb names no Video for are <Link to="/review-queue?group=NoMatch">listed there under No match</Link>. An unidentified file cannot reliably prevent a later duplicate Download.</p>}
         {usable && !empty && <div className={styles.actions}>
           <button className={formStyles.button} disabled={Number(held.ready) === 0 && Number(held.unresolved) === 0} onClick={() => showConfirmation('all')}>Review whole collection…</button>
           <button className={formStyles.button} disabled={selected.size === 0} onClick={() => showConfirmation('selected')}>Import selected…</button>

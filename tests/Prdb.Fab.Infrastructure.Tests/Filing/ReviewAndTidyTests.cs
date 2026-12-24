@@ -121,6 +121,126 @@ public sealed class ReviewAndTidyTests
         Assert.Equal(artworkId, entry.Video.ArtworkId);
     }
 
+    /// <summary>Every shape an open entry has, against both statements of ADR 0069's rule.</summary>
+    [Fact]
+    public async Task What_prdb_names_comes_first_and_a_file_without_a_match_is_only_found_by_asking()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var token = TestContext.Current.CancellationToken;
+        var download = Guid.NewGuid();
+        var entries = new List<ArrivingFileRow>();
+        foreach (var reason in Enum.GetValues<ArrivingFileReason>())
+            foreach (var names in new[] { true, false })
+                foreach (var candidates in new[] { true, false })
+                {
+                    var row = Arrival(Guid.CreateVersion7(), download, $"/downloads/{reason}-{names}-{candidates}.mkv", 1);
+                    row.Reason = reason;
+                    row.VideoId = names ? Guid.NewGuid() : null;
+                    entries.Add(row);
+                }
+        await SeedDownloadAndArrivalsAsync(database, download, [.. entries]);
+
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        var candidate = new CatalogueVideoRow { PrdbId = Guid.NewGuid(), Title = "Candidate" };
+        context.CatalogueVideos.Add(candidate);
+        context.ArrivingFileCandidates.AddRange(entries
+            .Where(row => row.ArrivedName.EndsWith("-True.mkv", StringComparison.Ordinal))
+            .Select(row => new ArrivingFileCandidateRow { ArrivingFileId = row.Id, VideoId = candidate.PrdbId }));
+        await context.SaveChangesAsync(token);
+
+        var queue = scope.ServiceProvider.GetRequiredService<ReviewQueue>();
+        foreach (var group in Enum.GetValues<ReviewQueueGroup>())
+        {
+            var expected = entries
+                .Where(row => ReviewQueueGroups.Of(
+                    row.Reason!.Value,
+                    row.VideoId is not null,
+                    row.ArrivedName.EndsWith("-True.mkv", StringComparison.Ordinal)) == group)
+                .Select(row => row.Id)
+                .Order();
+            var page = await queue.ReadAsync(group, null, 1, token);
+            Assert.Equal(expected, page.Entries.Select(entry => entry.Id).Order());
+            Assert.All(page.Entries, entry => Assert.Equal(group, entry.Group));
+        }
+
+        var waiting = await queue.ReadAsync(null, null, 1, token);
+        Assert.Equal(new ReviewQueueCounts(2, 1, 12, 5), waiting.Counts);
+        Assert.Equal(15, waiting.Total);
+        Assert.Equal(15, await context.ReviewWaiting().CountAsync(token));
+        Assert.Equal(
+            [ReviewQueueGroup.Proposed, ReviewQueueGroup.Candidates, ReviewQueueGroup.Library],
+            waiting.Entries.Select(entry => entry.Group).Distinct());
+        Assert.Equal(waiting.Entries.Select(entry => entry.Group).Order(), waiting.Entries.Select(entry => entry.Group));
+
+        var ofTheDownload = await queue.ReadAsync(null, download, 1, token);
+        Assert.Equal(20, ofTheDownload.Total);
+        Assert.Equal(ReviewQueueGroup.NoMatch, ofTheDownload.Entries[^1].Group);
+    }
+
+    [Fact]
+    public async Task Confirm_files_what_was_seen_without_asking_prdb_and_refuses_the_rest_one_by_one()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var prdb = new FakePrdbApi();
+        await using var database = await TestDatabase.CreateAsync(prdb: prdb);
+        var download = Guid.NewGuid();
+        var video = Guid.NewGuid();
+        var incomplete = Guid.NewGuid();
+        var withdrawn = Guid.NewGuid();
+        ArrivingFileRow Proposed(string name, Guid named, string? osHash = "0123456789abcdef")
+        {
+            var row = Arrival(Guid.NewGuid(), download, $"/downloads/{name}.mkv", 17);
+            row.VideoId = named;
+            row.Confidence = IdentificationConfidence.Probable;
+            row.OsHash = osHash;
+            return row;
+        }
+
+        var good = Proposed("good", video);
+        // The same bytes twice: one Confirmed Assignment, both filed or refused
+        // by the ordinary checks.
+        var copy = Proposed("copy", video);
+        var changed = Proposed("changed", video);
+        var stub = Proposed("stub", incomplete);
+        var gone = Proposed("gone", withdrawn);
+        var unhashed = Proposed("unhashed", video, null);
+        await SeedDownloadAndArrivalsAsync(database, download, good, copy, changed, stub, gone, unhashed);
+        await using (var scope = database.Scope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            await context.Installation.ExecuteUpdateAsync(
+                update => update.SetProperty(row => row.PrdbUserHash, "person-hash"), token);
+            var site = new CatalogueSiteRow { PrdbId = Guid.NewGuid(), Title = "Site" };
+            context.CatalogueVideos.AddRange(
+                new CatalogueVideoRow { PrdbId = video, Title = "Seen", Site = site },
+                new CatalogueVideoRow { PrdbId = incomplete, Title = "Stub" },
+                new CatalogueVideoRow { PrdbId = withdrawn, Title = "Gone", Site = site, Available = false });
+            await context.SaveChangesAsync(token);
+
+            var verdict = await scope.ServiceProvider.GetRequiredService<ReviewDecisions>().ConfirmAsync(
+                [
+                    new(good.Id, video), new(good.Id, video), new(copy.Id, video), new(changed.Id, Guid.NewGuid()),
+                    new(stub.Id, incomplete), new(gone.Id, withdrawn), new(unhashed.Id, video),
+                    new(Guid.NewGuid(), video),
+                ],
+                token);
+            Assert.Equal(2, verdict.Confirmed);
+            Assert.Equal(5, verdict.Refused.Count);
+        }
+
+        Assert.Empty(prdb.Requests);
+        await using var check = database.Scope();
+        var after = check.ServiceProvider.GetRequiredService<FabDbContext>();
+        var assignment = await after.ConfirmedAssignments.SingleAsync(token);
+        Assert.Equal(video, assignment.VideoId);
+        Assert.Equal("person-hash", assignment.UserHash);
+        var filing = await after.ArrivingFiles.Where(row => row.Reason == null).ToListAsync(token);
+        Assert.Equal(new[] { good.Id, copy.Id }.Order(), filing.Select(row => row.Id).Order());
+        Assert.All(filing, row => Assert.Equal(ArrivingFileState.AwaitingFiling, row.State));
+        Assert.Equal(4, await after.ArrivingFiles.CountAsync(row => row.Reason == ArrivingFileReason.Unidentified, token));
+    }
+
     [Fact]
     public async Task Live_review_search_links_only_known_catalogue_artwork()
     {

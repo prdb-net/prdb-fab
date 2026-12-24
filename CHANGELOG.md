@@ -19,6 +19,36 @@ before changing the tag — the backup file is deliberately not the whole of it.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-24
+
+The Review queue is now built around its most common task: prdb already names
+the right Video, and somebody only has to say yes.
+
+### Added
+
+- Confirm the Videos prdb proposes for a whole page of files at once, or for one
+  file directly in the list.
+- Every file in the Review queue shows its frames beside the Video prdb proposes,
+  so most of them can be decided without opening anything.
+- A file that would become a duplicate says so before it is confirmed.
+- prdb is asked again about files it had no match for, first after a day and later
+  once a week. As soon as it knows the Video, the file is filed or waits to be
+  confirmed. Files that are already waiting are asked about after the update.
+
+### Changed
+
+- The Review queue is sorted by what you can do: **To confirm**, **Several
+  matches** and **Library conflicts**. This replaces the filter by reason, and
+  what only has to be confirmed comes first.
+- Files prdb has no match for, and files whose quality could not be read, no
+  longer count as waiting: not in the navigation, on Status or in notifications.
+  They are kept under **No match**.
+- After deciding an opened file, the next one opens.
+
+### Fixed
+
+- The link from Status to the files of one Download shows only those files.
+
 ## [0.25.1] - 2026-12-24
 
 This patch release updates the libraries prdb-fab is built on. Nothing about how

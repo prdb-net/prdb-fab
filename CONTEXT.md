@@ -39,7 +39,8 @@ where prdb's coarser scale cannot express what is held.
 _Avoid_: Completion, Satisfaction
 
 **Confirmed Assignment**:
-A person's answer to which video a file is, given in the review queue and kept
+A person's answer to which video a file is, given in the review queue — chosen
+there, or a Proposed Video confirmed — and kept
 as a record of its own. It is what prdb cannot work out for itself, and it
 outlives the entry that produced it.
 _Avoid_: Submission, Vote, Contribution
@@ -234,6 +235,12 @@ One of several videos that fit equally well, so that none of them can be
 chosen.
 _Avoid_: Suggestion, Guess, Possible match
 
+**Proposed Video**:
+The one video prdb names for a file at a confidence the gate does not act on.
+A question with an answer already in it: a person confirms it or names another.
+Never one of several, which are Candidates.
+_Avoid_: Suggestion, Guess, Probable match
+
 **Site-Only Match**:
 An identification that reached the site a release or a file belongs to and no
 further. Its own outcome rather than a weak identification: there is no video,
@@ -258,7 +265,9 @@ _Avoid_: Match status, Verdict, Result
 **Review Queue**:
 Every video file the tool declined to move, waiting for the user to decide. Each
 entry carries one reason for not having been moved, and that reason is what
-decides which actions the entry offers.
+decides which actions the entry offers. Only entries a person can decide are
+counted; a file nothing can be assigned to is kept in it without waiting for
+anybody.
 _Avoid_: Inbox, Backlog, Unmatched
 
 **Dismiss**:

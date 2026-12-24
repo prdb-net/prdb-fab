@@ -152,10 +152,11 @@ public sealed class StatusService(
             // loading the potentially large SABnzbd stage logs.
             .Select(row => new OutstandingDownload(outstanding.Count(), row.OutstandingSince, row.LastSabnzbdStatus))
             .FirstOrDefaultAsync(cancellationToken);
-        var review = await context.ArrivingFiles.Where(row => row.Reason != null)
+        var review = await context.ReviewWaiting()
             .GroupBy(row => row.DownloadId)
             .Select(group => new ReviewCount(group.Key, group.Count()))
             .ToListAsync(cancellationToken);
+        var withoutMatch = await context.ReviewGroup(ReviewQueueGroup.NoMatch).CountAsync(cancellationToken);
         var filing = await context.ArrivingFiles
             .Where(row => row.State == ArrivingFileState.Filing)
             .OrderBy(row => row.LastAttemptedAt)
@@ -174,6 +175,7 @@ public sealed class StatusService(
             notDownloaded,
             oldestOutstanding,
             review,
+            withoutMatch,
             filing,
             installation,
             automationRules,
@@ -292,6 +294,8 @@ public sealed class StatusService(
 
         await SetAsync(ArrivalIdentificationRoutine.RoutineName,
             () => context.ArrivingFiles.CountAsync(row => row.State == ArrivingFileState.AwaitingIdentification && row.Reason == null, cancellationToken));
+        await SetAsync(UnmatchedFilesRoutine.RoutineName,
+            () => UnmatchedFilesRoutine.Due(context, time.GetUtcNow()).CountAsync(cancellationToken));
         await SetAsync(FilingRoutine.RoutineName,
             () => context.ArrivingFiles.CountAsync(row => row.State == ArrivingFileState.AwaitingFiling, cancellationToken));
         await SetAsync(CollectingRoutine.RoutineName,
@@ -856,6 +860,7 @@ public sealed class StatusService(
         IReadOnlyList<StatusNamedCount> notDownloaded,
         OutstandingDownload? oldestOutstanding,
         IReadOnlyList<ReviewCount> review,
+        int withoutMatch,
         ArrivingFileRow? filing,
         InstallationRow installation,
         IReadOnlyList<AutomationRuleRow> automationRules,
@@ -1025,7 +1030,9 @@ public sealed class StatusService(
         }
         if (id == "file")
         {
-            facts.Add(new("Review Queue", $"{review.Sum(group => group.Count)} open", "/review-queue"));
+            facts.Add(new("Review Queue", $"{review.Sum(group => group.Count)} waiting", "/review-queue"));
+            if (withoutMatch > 0)
+                facts.Add(new("Files without a match", $"{withoutMatch}, not counted as waiting", "/review-queue?group=NoMatch"));
             var active = filing;
             facts.Add(new(
                 "Filing now",
@@ -1065,7 +1072,7 @@ public sealed class StatusService(
     private static StatusCondition Gap(string title, string detail, string stage, string? route) => new(StatusConditionKind.Gap, title, detail, stage, route, false);
     private static StatusCondition Brake(string title, string detail, string stage, string? route) => new(StatusConditionKind.Brake, title, detail, stage, route, false);
     private static string Key(string name, string? target) => name + "\0" + target;
-    private static bool UsesPrdb(string name) => name.StartsWith("prdb.", StringComparison.Ordinal) || name is DiscoveryRoutineNames.Identification or ArrivalIdentificationRoutine.RoutineName or ReportingRoutine.RoutineName;
+    private static bool UsesPrdb(string name) => name.StartsWith("prdb.", StringComparison.Ordinal) || name is DiscoveryRoutineNames.Identification or ArrivalIdentificationRoutine.RoutineName or UnmatchedFilesRoutine.RoutineName or ReportingRoutine.RoutineName;
     private static bool UsesIndexerQueryBudget(string name) => name is DiscoveryRoutineNames.Walk or DiscoveryRoutineNames.RecentWindow or DiscoveryRoutineNames.CatchUp or DiscoveryRoutineNames.WantedSweep;
     private static bool EmptyWorkSetRefusesRunNow(string name) => name is
         DiscoveryRoutineNames.Screening
@@ -1073,6 +1080,7 @@ public sealed class StatusService(
         or DiscoveryRoutineNames.Identification
         or DiscoveryRoutineNames.WantedSweep
         or ArrivalIdentificationRoutine.RoutineName
+        or UnmatchedFilesRoutine.RoutineName
         or FilingRoutine.RoutineName
         or CollectingRoutine.RoutineName
         or TidyUpRoutine.RoutineName
@@ -1088,7 +1096,7 @@ public sealed class StatusService(
     {
         var value when value.StartsWith("prdb.", StringComparison.Ordinal) => "sync-prdb",
         DiscoveryRoutineNames.Caps or DiscoveryRoutineNames.Walk or DiscoveryRoutineNames.RecentWindow or DiscoveryRoutineNames.CatchUp or DiscoveryRoutineNames.WantedSweep => "sync-indexers",
-        DiscoveryRoutineNames.Screening or DiscoveryRoutineNames.BackwardsSearch or DiscoveryRoutineNames.Identification or ArrivalIdentificationRoutine.RoutineName => "match",
+        DiscoveryRoutineNames.Screening or DiscoveryRoutineNames.BackwardsSearch or DiscoveryRoutineNames.Identification or ArrivalIdentificationRoutine.RoutineName or UnmatchedFilesRoutine.RoutineName => "match",
         AutomaticDecisionRoutine.RoutineName or WantedAutopilotRoutine.RoutineName => "decide",
         SabnzbdRoutine.RoutineName or DownloadFollowingRoutine.RoutineName => "download",
         CollectingRoutine.RoutineName or FilingRoutine.RoutineName or TidyUpRoutine.RoutineName or ReportingRoutine.RoutineName or LibraryVerificationRoutine.RoutineName or CollectionScanRoutine.RoutineName or CollectionPlanningRoutine.RoutineName or CollectionImportRoutine.RoutineName => "file",
