@@ -19,6 +19,15 @@ before changing the tag — the backup file is deliberately not the whole of it.
 
 ## [Unreleased]
 
+## [0.26.2] - 2026-12-24
+
+This patch release fixes identifying releases right after a start.
+
+### Fixed
+
+- Identifying releases no longer fails several times in a row right after a
+  start. Before, it recovered by itself only once something else had asked prdb.
+
 ## [0.26.1] - 2026-12-24
 
 This patch release fixes signing out.
