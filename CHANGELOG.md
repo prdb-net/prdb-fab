@@ -19,6 +19,11 @@ before changing the tag — the backup file is deliberately not the whole of it.
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-24
+
+Sites you do not want to see can now be ignored from here, and their Videos stay
+out of the way.
+
 ### Added
 
 - Ignore a Site, from the menu of one of its Videos or on its own page, and take
