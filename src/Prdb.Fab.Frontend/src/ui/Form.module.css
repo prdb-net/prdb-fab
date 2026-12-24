@@ -28,6 +28,8 @@
   margin: 0.15rem 0 0;
 }
 
+.hint code { overflow-wrap: anywhere; }
+
 .field {
   background: var(--surface-raised);
   border: 1px solid var(--border);
