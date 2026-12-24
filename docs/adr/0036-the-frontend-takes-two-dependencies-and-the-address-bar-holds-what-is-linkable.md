@@ -17,7 +17,7 @@ react, react-dom          as prdb-ordeno has them
 react-router              library mode only
 @tanstack/react-query     everything that came from the server
 
-vite, @vitejs/plugin-react, typescript, oxlint, openapi-typescript
+vite, @vitejs/plugin-react, typescript, oxlint
 ```
 
 ## The build is `prdb-ordeno`'s, unchanged
@@ -33,6 +33,10 @@ API types are generated rather than hand-written, which is its ADR 0014.
 *From what, and by what*, is ticket 06's to settle; this decision only refuses
 the alternative, which is a second description of the API maintained in
 TypeScript beside the one the backend already publishes.
+
+(*`openapi-typescript` was on this list until it stopped being maintained. A
+script in `src/Prdb.Fab.Frontend/scripts` took its place; see
+[ADR 0040](0040-the-api-is-named-actions-and-a-verdict-is-a-success.md).*)
 
 ## A router, because this tool crossed the line `prdb-ordeno` drew
 

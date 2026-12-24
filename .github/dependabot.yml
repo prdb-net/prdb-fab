@@ -61,7 +61,6 @@ updates:
       # Follows the Node version in the Dockerfile and in CI.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
-      # openapi-typescript 7 fails on TypeScript 7 and is no longer maintained.
-      # This goes when something else generates the API types.
+      # The move to TypeScript 7 is a change of its own; this goes with it.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
