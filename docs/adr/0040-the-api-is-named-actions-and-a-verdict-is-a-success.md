@@ -10,6 +10,15 @@ client (its ADR 0014). Authentication is already settled by
 password is set, whether this caller is signed in, and which onboarding step is
 next — and nothing here touches it.
 
+**The types are now written by a script of this repository**,
+`src/Prdb.Fab.Frontend/scripts/generate-schema.mjs`. `openapi-typescript` stopped
+being maintained in September 2026 and fails on TypeScript 7, and so does the
+obvious replacement, `@hey-api/openapi-ts`, as of 0.99. The frontend reads the
+schemas and never the paths, and ASP.NET Core describes them with a handful of
+keywords, so what is needed is small enough to own. The script stops at a keyword
+it does not know rather than guessing. The rest of the contract is unchanged: the
+document is committed, the types are committed, and CI fails when they drift.
+
 Four things this tool has and that project does not, each decided against a
 decision already made.
 
