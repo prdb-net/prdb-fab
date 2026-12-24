@@ -42,7 +42,7 @@
       ADR 0043: console and a rolling file, both from this one reference. Apache-2.0
       here and in everything it brings — which is half of why it is here at all.
     -->
-    <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
+    <PackageVersion Include="Serilog.AspNetCore" Version="11.0.1" />
   </ItemGroup>
 
   <!--
