@@ -123,6 +123,33 @@ public sealed class WhatsNewRouteTests
         Assert.Equal(1, (await ReadAsync(secondBrowser, page: 1)).NewCount);
     }
 
+    /// <summary>
+    /// The filtered views leave Videos out, so they say how many are new
+    /// without counting as having seen them.
+    /// </summary>
+    [Fact]
+    public async Task Arrivals_count_from_the_checkpoint_and_do_not_move_it()
+    {
+        await using var application = new FabApplication();
+        using var client = await application.SignedInClientAsync();
+        await FillAsync(application, ("Older", 3), ("Already here", 2));
+
+        // Nothing to count from yet: the whole catalogue is not news.
+        var before = await ArrivalsAsync(client);
+        Assert.False(before.Started);
+        Assert.Equal(0, before.NewCount);
+
+        using var started = await client.PostAsJsonAsync(
+            "/api/catalogue/whats-new/observed",
+            new { videoId = before.NewestVideoId, createdAt = before.NewestCreatedAt },
+            TestContext.Current.CancellationToken);
+        started.EnsureSuccessStatusCode();
+        await FillAsync(application, ("New arrival", 1));
+
+        Assert.Equal(new Arrivals(1, true, null, null), await ArrivalsAsync(client));
+        Assert.Equal(new Arrivals(1, true, null, null), await ArrivalsAsync(client));
+    }
+
     [Fact]
     public async Task Cards_distinguish_ready_inspection_wanted_outstanding_and_held_states()
     {
@@ -254,6 +281,11 @@ public sealed class WhatsNewRouteTests
         Assert.Equal(HttpStatusCode.Unauthorized, answer.StatusCode);
     }
 
+    private static async Task<Arrivals> ArrivalsAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<Arrivals>(
+            "/api/catalogue/whats-new/arrivals",
+            TestContext.Current.CancellationToken))!;
+
     private static async Task<Answer> ReadAsync(HttpClient client, int page)
     {
         using var answer = await client.GetAsync(
@@ -308,6 +340,8 @@ public sealed class WhatsNewRouteTests
         MatchedBy = IdentificationRung.ReleaseName,
         Password = password,
     };
+
+    private sealed record Arrivals(int NewCount, bool Started, long? NewestVideoId, DateTimeOffset? NewestCreatedAt);
 
     private sealed record Card(
         long Id,

@@ -438,7 +438,7 @@ function Icon({ name }: { name: IconName }) {
       {name === 'search' && <path d="m20 20-4.3-4.3m2.3-5.2a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z" {...common} />}
       {name === 'sites' && <path d="M4 4h6v6H4V4Zm10 0h6v6h-6V4ZM4 14h6v6H4v-6Zm10 0h6v6h-6v-6Z" {...common} />}
       {name === 'actors' && <path d="M8.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm7-1a3 3 0 1 0 0-6m-7 9C5.3 13 3 14.8 3 17.2V20h11v-2.8c0-2.4-2.3-4.2-5.5-4.2Zm7 0c2.9 0 5.5 1.7 5.5 4v3h-5" {...common} />}
-      {name === 'wanted' && <path d="M12 20S4 15.6 4 9.5A4.5 4.5 0 0 1 12 6.7a4.5 4.5 0 0 1 8 2.8C20 15.6 12 20 12 20Z" {...common} />}
+      {name === 'wanted' && <path d="M6.5 4h11v16L12 15.7 6.5 20V4Z" {...common} />}
       {name === 'download' && <path d="M12 3v12m-4-4 4 4 4-4M4 20h16" {...common} />}
       {name === 'library' && <path d="M4 5h16v15H4V5Zm4 0v15m9-15v15M3 9h18" {...common} />}
       {name === 'review' && <path d="M12 3 3.5 19h17L12 3Zm0 5v5m0 3v.2" {...common} />}

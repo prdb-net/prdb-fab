@@ -48,7 +48,7 @@
 }
 
 .sidebar {
-  background: #111317;
+  background: var(--chrome);
   border-right: 1px solid var(--border);
   bottom: 0;
   display: flex;
@@ -117,8 +117,8 @@
 
 .navLink.active,
 .sheetLink.active {
-  background: #182b3d;
-  color: #b6d8f4;
+  background: var(--info-surface);
+  color: var(--info-text);
   font-weight: 650;
 }
 
@@ -178,7 +178,7 @@
 
   .mobileTop {
     align-items: center;
-    background: #111317;
+    background: var(--chrome);
     border-bottom: 1px solid var(--border);
     display: flex;
     height: 3.5rem;
@@ -231,7 +231,7 @@
   }
 
   .mobileLink.active {
-    color: #b6d8f4;
+    color: var(--info-text);
   }
 
   .mobileIcon {
@@ -263,7 +263,7 @@
   }
 
   .sheetHandle {
-    background: #454d5a;
+    background: var(--line-strong);
     border-radius: 999px;
     height: 4px;
     margin: 0 auto 1rem;

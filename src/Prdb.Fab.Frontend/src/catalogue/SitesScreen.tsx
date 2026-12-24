@@ -1,144 +1,140 @@
-import { readPage } from '../ui/paging.ts'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useLocation, useParams, useSearchParams } from 'react-router'
+import { useLocation, useParams } from 'react-router'
 
-import { listSites, readSite, setFavouriteSite, type SitePage, type SiteVideos } from '../api/client.ts'
-import { releasePath, videoReleasePath } from '../release/routes.ts'
-import { DirectoryView, VideoContextView } from './ContextBrowse.tsx'
-import { SiteMetadataView } from './SiteMetadata.tsx'
-import { sitesKey } from './state.ts'
+import { listSites, readSite, setFavouriteSite } from '../api/client.ts'
+import { releasePath } from '../release/routes.ts'
 import { PageLoading } from '../shell/LoadingScreen.tsx'
+import { Icon } from '../ui/Icon.tsx'
+import list from '../ui/List.module.css'
+import { ListPage, ListResults } from '../ui/ListPage.tsx'
+import { useListAddress } from '../ui/paging.ts'
+import { SearchField } from '../ui/SearchField.tsx'
+import { ContextPage, DirectoryCard, DirectoryEmpty, ScopeControl, VideoGrid, VideoPreview } from './ContextBrowse.tsx'
+import styles from './ContextBrowse.module.css'
+import { CardGrid, CardGridLoading } from './Grid.tsx'
 import { PreferenceButton } from './PreferenceButton.tsx'
+import { SiteMetadataView } from './SiteMetadata.tsx'
+import { siteKey, sitesKey } from './state.ts'
+import { SyncControl } from './SyncControl.tsx'
 
 export function SitesScreen() {
   const { id } = useParams()
+  return id ? <SiteScreen id={id} key={id} /> : <SiteDirectory />
+}
+
+function SiteDirectory() {
   const location = useLocation()
-  const [parameters, setParameters] = useSearchParams()
+  const { parameters, page, change, goTo } = useListAddress()
   const search = parameters.get('search') ?? ''
-  const page = readPage(parameters)
   const scope = parameters.get('scope') === 'all' ? 'All' : 'Favourites'
   const heldOnly = parameters.get('held') === 'true'
-  const answer = useQuery<SitePage | SiteVideos>({
-    queryKey: sitesKey(id, search, page, scope, heldOnly),
-    queryFn: () => (id ? readSite(id, search, page) : listSites(search, page, scope, heldOnly)),
+  const sites = useQuery({
+    queryKey: sitesKey(search, page, scope, heldOnly),
+    queryFn: () => listSites(search, page, scope, heldOnly),
+    placeholderData: (held) => held,
   })
+  const total = Number(sites.data?.total ?? 0)
 
-  if (answer.isPending) return <PageLoading label="Loading Sites" />
-  if (answer.isError) return <main>That Site could not be read.</main>
-
-  const setFilter = (value: string) => set(parameters, setParameters, { search: value })
-  const goTo = (wanted: number) => set(parameters, setParameters, { page: String(wanted) })
-
-  if (id) {
-    const selected = answer.data as SiteVideos
-    const videos = selected.videos
-    const pages = Math.max(1, Math.ceil(Number(videos.total) / Number(videos.pageSize)))
-    return (
-      <VideoContextView
-        title={selected.site.title}
-        backTo="/sites"
-        backLabel="All Sites"
-        releaseAction={releasePath({ site: selected.site.prdbId }, location.pathname + location.search)}
-        videos={videos.videos}
-        search={search}
-        page={Number(videos.page)}
-        pages={pages}
-        total={Number(videos.total)}
-        setFilter={setFilter}
-        goTo={goTo}
-        videoAction={(video) => (
-          <Link to={videoReleasePath(video.prdbId, location.pathname + location.search)}>
-            Search Indexers
-          </Link>
-        )}
-        contextAction={(
-          <PreferenceButton
-            active={selected.site.favourite}
-            activeLabel="Unfavourite"
-            inactiveLabel="Favourite"
-            write={(desired) => setFavouriteSite(selected.site.prdbId, desired)}
-          />
-        )}
-        contextDetail={<>
-          {selected.site.ignored && <p>Ignored in prdb. Unignore there to add new Favourites or Wanted Videos.</p>}
-          <SiteMetadataView metadata={selected.site.metadata} />
-        </>}
-      />
-    )
-  }
-
-  const directory = answer.data as SitePage
-  const pages = Math.max(1, Math.ceil(Number(directory.total) / Number(directory.pageSize)))
   return (
-    <DirectoryView
+    <ListPage
+      aside={<SyncControl surface="sites" />}
+      busy={sites.isFetching}
+      count={sites.data && total.toLocaleString('en')}
       title="Sites"
-      noun="Site"
-      items={directory.sites.map((site) => ({
-        prdbId: site.prdbId,
-        title: site.title,
-        detail: site.ignored ? "Ignored in prdb — unignore there to add new Favourites or Wanted Videos" : site.network,
-        videoCount: Number(site.videoCount),
-        heldVideoCount: Number(site.heldVideoCount),
-        favourite: site.favourite,
-        artworkPath: site.representativeVideoId
-          ? `/api/artwork/${site.representativeVideoId}`
-          : null,
-        artworkLabel: site.representativeVideoId
-          ? `Representative video artwork for ${site.title}`
-          : `No representative video artwork for ${site.title}`,
-      }))}
-      search={search}
-      page={Number(directory.page)}
-      pages={pages}
-      total={Number(directory.total)}
-      selectPath={(site) => `/sites/${site.prdbId}`}
-      releasePath={(site) => releasePath({ site: site.prdbId }, location.pathname + location.search)}
-      setFilter={setFilter}
-      goTo={goTo}
-      scope={scope}
-      heldOnly={heldOnly}
-      setHeldOnly={(held) => {
-        const next = new URLSearchParams(parameters)
-        if (held) next.set('held', 'true')
-        else next.delete('held')
-        next.delete('page')
-        setParameters(next)
-      }}
-      setScope={(nextScope) => {
-        const next = new URLSearchParams(parameters)
-        if (nextScope === 'All') next.set('scope', 'all')
-        else next.delete('scope')
-        next.delete('page')
-        setParameters(next)
-      }}
-      toggleFavourite={(site) => (
-        <PreferenceButton
-          active={site.favourite}
-          activeLabel="Unfavourite"
-          inactiveLabel="Favourite"
-          iconOnly
-          write={(desired) => setFavouriteSite(site.prdbId, desired)}
-        />
-      )}
-    />
+    >
+      <div className={list.controls}>
+        <SearchField apply={(value) => change({ search: value })} label="Search Sites" value={search} />
+        <ScopeControl choose={(value) => change({ scope: value === 'All' ? 'all' : null })} of="Sites" scope={scope} />
+        <button
+          aria-pressed={heldOnly}
+          className={list.chip}
+          onClick={() => change({ held: heldOnly ? null : 'true' })}
+          title="Show only Sites with videos in the Library"
+          type="button"
+        >
+          <Icon name="library" />
+          In Library
+        </button>
+      </div>
+      <ListResults
+        empty={<DirectoryEmpty noun="Site" scope={scope} showAll={() => change({ scope: 'all' })} />}
+        goTo={goTo}
+        loading={<CardGridLoading />}
+        of="the Sites"
+        page={page}
+        paged={(data) => data}
+        query={sites}
+      >
+        {(data) => (
+          <CardGrid>
+            {data.sites.map((site) => (
+              <DirectoryCard
+                artworkPath={site.representativeVideoId ? `/api/artwork/${site.representativeVideoId}` : null}
+                facts={[
+                  `${Number(site.videoCount).toLocaleString('en')} ${Number(site.videoCount) === 1 ? 'video' : 'videos'}`,
+                  Number(site.heldVideoCount) > 0 && `${Number(site.heldVideoCount).toLocaleString('en')} in Library`,
+                  site.network,
+                ].filter(Boolean).join(' · ')}
+                favourite={site.favourite}
+                key={site.prdbId}
+                note={site.ignored ? 'Ignored in prdb' : undefined}
+                releasesTo={releasePath({ site: site.prdbId }, location.pathname + location.search)}
+                title={site.title}
+                to={`/sites/${site.prdbId}`}
+                writeFavourite={(desired) => setFavouriteSite(site.prdbId, desired)}
+              />
+            ))}
+          </CardGrid>
+        )}
+      </ListResults>
+    </ListPage>
   )
 }
 
-function set(
-  current: URLSearchParams,
-  write: ReturnType<typeof useSearchParams>[1],
-  change: { search?: string; page?: string },
-) {
-  const next = new URLSearchParams(current)
-  if (change.search !== undefined) {
-    if (change.search) next.set('search', change.search)
-    else next.delete('search')
-    next.delete('page')
-  }
-  if (change.page !== undefined) {
-    if (Number(change.page) === 1) next.delete('page')
-    else next.set('page', change.page)
-  }
-  write(next)
-  window.scrollTo({ top: 0 })
+function SiteScreen({ id }: { id: string }) {
+  const location = useLocation()
+  const { parameters, page, change, goTo } = useListAddress()
+  const search = parameters.get('search') ?? ''
+  const answer = useQuery({
+    queryKey: siteKey(id, search, page),
+    queryFn: () => readSite(id, search, page),
+    placeholderData: (held) => held,
+  })
+
+  if (answer.isPending) return <PageLoading label="Loading this Site" />
+
+  const site = answer.data?.site
+  return (
+    <ContextPage
+      back={{ to: '/sites', label: 'All Sites' }}
+      busy={answer.isFetching}
+      detail={site && <>
+        {site.ignored && (
+          <p className={styles.ignored}>Ignored in prdb. Unignore there to add new Favourites or Wanted Videos.</p>
+        )}
+        <SiteMetadataView metadata={site.metadata} />
+      </>}
+      favourite={site && (
+        <PreferenceButton active={site.favourite} write={(desired) => setFavouriteSite(site.prdbId, desired)} />
+      )}
+      releasesTo={releasePath({ site: id }, location.pathname + location.search)}
+      search={search}
+      setSearch={(value) => change({ search: value })}
+      title={site?.title ?? 'Site'}
+      total={Number(answer.data?.videos.total ?? 0)}
+    >
+      <ListResults
+        empty={<strong>{search ? 'No videos match this search.' : 'No videos of this Site are known here yet.'}</strong>}
+        goTo={goTo}
+        loading={<CardGridLoading />}
+        of="this Site"
+        page={page}
+        paged={(data) => data.videos}
+        query={answer}
+      >
+        {(data) => <VideoGrid page={data.videos} />}
+      </ListResults>
+      <VideoPreview page={answer.data?.videos} />
+    </ContextPage>
+  )
 }

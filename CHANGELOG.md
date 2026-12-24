@@ -19,6 +19,53 @@ before changing the tag — the backup file is deliberately not the whole of it.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-24
+
+The lists of Videos, Sites and Actors have been redrawn. Cards are calmer, look
+and behave the same everywhere, and use the whole width of the window.
+
+### Added
+
+- Cards show the Runtime on the picture, with what is already in the Library or
+  downloading.
+- Sites and Actors can be marked as a Favourite directly on their picture.
+- Search, filter and sort the Wanted list.
+- Go straight to a page in any long list.
+- What's new says how many Videos arrived since you last saw all of them, also
+  while only the ones ready to download are shown.
+
+### Changed
+
+- Videos on a Site's or an Actor's page have the same actions as everywhere
+  else, including **Download**.
+- **Download** is the only highlighted button on a card. Wanted is now a bookmark
+  on the picture, and the heart is only used for Favourites.
+- Library cards show just the Video and a menu; **Find another Release** moved
+  into that menu. The file check above them is folded into one line.
+- Search shows all Videos by default again. Choose **Ready to download** to
+  narrow it.
+- Lists use up to six columns on wide screens and two on phones. The release
+  date is no longer cut off by a long Site name.
+- Lists keep showing their previous content while another page, search or filter
+  loads.
+
+### Fixed
+
+- **Ready to download** no longer lists Videos that turn out not to be
+  downloadable, and leaves out those already downloaded.
+- The Downloads list refreshes by itself, and keeps what it shows if one refresh
+  fails.
+- **Stop following** says why when there is nothing left to stop.
+- A Wanted mark that prdb has not received yet is shown as waiting to be retried
+  instead of as blocked.
+- The arrow keys move the slider in a Preview instead of jumping to the next
+  Video.
+
+### Security
+
+- Updated dependencies with known vulnerabilities, in the server and in the
+  interface.
+
 ## [0.24.0] - 2026-10-27
 
 Library maintenance, safer collection imports and returns, and a more compact

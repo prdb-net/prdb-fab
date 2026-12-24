@@ -92,17 +92,19 @@ deferred or refused answer remains visible beside the routine.
 
 On a Catalogue card, **Download** immediately chooses the preferred highest
 Quality available and submits it to SABnzbd; its overflow menu still opens the
-Video's Releases table for an exact choice. **Settings → Downloads** sets the
-highest Quality and lower-Quality fallback ladder used by that direct action.
-Because Newznab has no dependable Quality field, common Release-name tags are
-used as hints and an unlabelled Release is the final fallback. From the Releases
-table, **Download** fetches that exact NZB and submits it to the configured
-SABnzbd category. The choice is recorded before the remote write. prdb-fab then
-polls SABnzbd, shows its own Outstanding, Completed and Failed state under
-**Downloads**, and automatically tries the next ranked,
-unconsumed Release after a release failure. Each Video has a budget of three
-Download attempts; its Release view shows the spent attempts, the next choice,
-and a confirmed reset of that Video's local history.
+Video's Releases table for an exact choice. The card is the same on every list,
+a Site's and an Actor's own pages included. The bookmark on its picture marks
+the Video Wanted; the heart on a Site or an Actor marks it as a Favourite.
+**Settings → Downloads** sets the highest Quality and lower-Quality fallback
+ladder used by that direct action. Because Newznab has no dependable Quality
+field, common Release-name tags are used as hints and an unlabelled Release is
+the final fallback. From the Releases table, **Download** fetches that exact
+NZB and submits it to the configured SABnzbd category. The choice is recorded
+before the remote write. prdb-fab then polls SABnzbd, shows its own
+Outstanding, Completed and Failed state under **Downloads**, and automatically
+tries the next ranked, unconsumed Release after a release failure. Each Video
+has a budget of three Download attempts; its Release view shows the spent
+attempts, the next choice, and a confirmed reset of that Video's local history.
 
 ## Wanted automation
 
@@ -182,7 +184,8 @@ it, and leaves the SABnzbd job and anything already filed untouched.
 
 ## Checking and returning Library files
 
-The Library offers **Recheck unconfirmed files** and **Recheck all Library
+The line above the Library's pictures says how many files are not confirmed.
+Opening it offers **Recheck unconfirmed files** and **Recheck all Library
 files**. The existing background pass works through the files and updates the
 counts. A file remains held during and after an unsuccessful check: a missing
 mount never triggers replacement Downloads.

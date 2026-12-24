@@ -9,6 +9,12 @@
   display: flex;
   gap: 1rem;
   justify-content: space-between;
+  margin-bottom: 1.25rem;
+}
+
+.heading > div:first-child {
+  flex: 1;
+  min-width: 0;
 }
 
 .heading h1,
@@ -29,15 +35,6 @@
   flex: none;
   font-size: 0.82rem;
   padding: 0.25rem 0.65rem;
-}
-
-.boundary {
-  background: color-mix(in srgb, var(--accent) 6%, var(--surface-raised));
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
-  border-radius: var(--radius);
-  color: var(--text-quiet);
-  margin: 1.25rem 0;
-  padding: 0.75rem 1rem;
 }
 
 .toolbar {
@@ -131,8 +128,7 @@
 }
 
 .selectionBar button,
-.detailActions button,
-.pager button {
+.detailActions button {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -142,14 +138,12 @@
 }
 
 .selectionBar button:not(:disabled):hover,
-.detailActions button:not(:disabled):hover,
-.pager button:not(:disabled):hover {
+.detailActions button:not(:disabled):hover {
   border-color: var(--accent);
 }
 
 .selectionBar button:disabled,
-.detailActions button:disabled,
-.pager button:disabled {
+.detailActions button:disabled {
   color: var(--text-quiet);
   cursor: default;
   opacity: 0.65;
@@ -160,9 +154,10 @@
 }
 
 .selectionNote {
-  color: var(--text-quiet);
-  font-size: 0.8rem;
-  max-width: 28rem;
+  color: var(--warn-text);
+  font-size: 0.85rem;
+  margin: 0.75rem 0;
+  max-width: 40rem;
 }
 
 .workspace {
@@ -303,7 +298,7 @@
 }
 
 .failed {
-  color: #efaaa4;
+  color: var(--bad-text);
 }
 
 .abandoned {
@@ -378,7 +373,7 @@
   background: color-mix(in srgb, var(--bad) 8%, var(--surface));
   border-left: 3px solid var(--bad);
   border-radius: 0 var(--radius) var(--radius) 0;
-  color: #efaaa4;
+  color: var(--bad-text);
   font-size: 0.82rem;
   margin: 0.65rem 0 0;
   overflow-wrap: anywhere;
@@ -529,15 +524,6 @@
   margin: 0.45rem 0 0.8rem;
 }
 
-.pager {
-  align-items: center;
-  color: var(--text-quiet);
-  display: flex;
-  gap: 1rem;
-  justify-content: center;
-  margin-top: 2rem;
-}
-
 /* Where there is no room for two columns the detail *is* the page, and the way
    back keeps the filters the Download was reached under. */
 @media (max-width: 64rem) {
@@ -546,7 +532,6 @@
   }
 
   .hasSelection .total,
-  .hasSelection .boundary,
   .hasSelection .toolbar,
   .hasSelection .selectionBar,
   .hasSelection .list,
@@ -606,6 +591,4 @@
   padding: 0.4rem 0.55rem;
 }
 
-.heading { margin-bottom: 1.25rem; }
-.heading > div:first-child { flex: 1; min-width: 0; }
 @media (pointer: coarse) { .segment { min-height: 44px; } }

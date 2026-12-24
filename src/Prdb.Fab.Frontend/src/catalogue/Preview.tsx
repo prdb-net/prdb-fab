@@ -61,6 +61,10 @@ export function PreviewOverlay({
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
 
+      // The same two keys move a slider and a text cursor, and whatever has
+      // focus is what they are meant for.
+      if (event.target instanceof Element && event.target.closest('input, select, textarea')) return
+
       const at = videos.findIndex((video) => video.prdbId === open)
       const next = at + (event.key === 'ArrowRight' ? 1 : -1)
 
@@ -248,7 +252,7 @@ function Preview({
           )}
         </div>
         {video && <footer className={styles.actions}>
-          <CardActions menuAbove includeSite video={video} returnTo={returnTo} />
+          <CardActions includeSite menuAbove returnTo={returnTo} video={video} wantedInRow />
         </footer>}
       </div>
     </div>

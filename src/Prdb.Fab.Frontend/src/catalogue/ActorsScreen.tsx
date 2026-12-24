@@ -1,133 +1,131 @@
-import { InfoHelp } from '../ui/InfoHelp.tsx'
-import { readPage } from '../ui/paging.ts'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useLocation, useParams, useSearchParams } from 'react-router'
+import { useLocation, useParams } from 'react-router'
 
 import {
   listActors,
   loadLatestActorVideos,
   readActor,
   setFavouriteActor,
-  type ActorPage,
   type ActorVideos,
 } from '../api/client.ts'
-import { releasePath, videoReleasePath } from '../release/routes.ts'
-import { DirectoryView, VideoContextView } from './ContextBrowse.tsx'
-import { actorsKey } from './state.ts'
+import { releasePath } from '../release/routes.ts'
 import { PageLoading } from '../shell/LoadingScreen.tsx'
-import { PreferenceButton } from './PreferenceButton.tsx'
-import { CachedArtwork } from './Grid.tsx'
+import { InfoHelp } from '../ui/InfoHelp.tsx'
+import list from '../ui/List.module.css'
+import { ListPage, ListResults } from '../ui/ListPage.tsx'
+import { useListAddress } from '../ui/paging.ts'
+import { SearchField } from '../ui/SearchField.tsx'
+import { ContextPage, DirectoryCard, DirectoryEmpty, ScopeControl, VideoGrid, VideoPreview } from './ContextBrowse.tsx'
 import styles from './ContextBrowse.module.css'
+import { CachedArtwork, CardGrid, CardGridLoading } from './Grid.tsx'
+import { PreferenceButton } from './PreferenceButton.tsx'
+import { actorKey, actorsKey } from './state.ts'
+import { SyncControl } from './SyncControl.tsx'
 
 export function ActorsScreen() {
   const { id } = useParams()
+  return id ? <ActorScreen id={id} key={id} /> : <ActorDirectory />
+}
+
+function ActorDirectory() {
   const location = useLocation()
-  const [parameters, setParameters] = useSearchParams()
+  const { parameters, page, change, goTo } = useListAddress()
   const search = parameters.get('search') ?? ''
-  const page = readPage(parameters)
   const scope = parameters.get('scope') === 'all' ? 'All' : 'Favourites'
-  const answer = useQuery<ActorPage | ActorVideos>({
-    queryKey: actorsKey(id, search, page, scope),
-    queryFn: () => (id ? readActor(id, search, page) : listActors(search, page, scope)),
-    refetchInterval: (query) => {
-      const data = query.state.data
-      return id && data && 'actor' in data && data.actor.videoLoad?.active ? 1500 : false
-    },
+  const actors = useQuery({
+    queryKey: actorsKey(search, page, scope),
+    queryFn: () => listActors(search, page, scope),
+    placeholderData: (held) => held,
+  })
+  const total = Number(actors.data?.total ?? 0)
+
+  return (
+    <ListPage
+      aside={<SyncControl surface="actors" />}
+      busy={actors.isFetching}
+      count={actors.data && total.toLocaleString('en')}
+      title="Actors"
+    >
+      <div className={list.controls}>
+        <SearchField apply={(value) => change({ search: value })} label="Search Actors" value={search} />
+        <ScopeControl choose={(value) => change({ scope: value === 'All' ? 'all' : null })} of="Actors" scope={scope} />
+      </div>
+      <ListResults
+        empty={<DirectoryEmpty noun="Actor" scope={scope} showAll={() => change({ scope: 'all' })} />}
+        goTo={goTo}
+        loading={<CardGridLoading portraits />}
+        of="the Actors"
+        page={page}
+        paged={(data) => data}
+        query={actors}
+      >
+        {(data) => (
+          <CardGrid portraits>
+            {data.actors.map((actor) => (
+              <DirectoryCard
+                artworkPath={`/api/artwork/actors/${actor.prdbId}`}
+                facts={countVideos(actor.videoCount)}
+                favourite={actor.favourite}
+                key={actor.prdbId}
+                releasesTo={releasePath({ actor: actor.prdbId }, location.pathname + location.search)}
+                title={actor.name}
+                to={`/actors/${actor.prdbId}`}
+                writeFavourite={(desired) => setFavouriteActor(actor.prdbId, desired)}
+              />
+            ))}
+          </CardGrid>
+        )}
+      </ListResults>
+    </ListPage>
+  )
+}
+
+function ActorScreen({ id }: { id: string }) {
+  const location = useLocation()
+  const { parameters, page, change, goTo } = useListAddress()
+  const search = parameters.get('search') ?? ''
+  const answer = useQuery({
+    queryKey: actorKey(id, search, page),
+    queryFn: () => readActor(id, search, page),
+    placeholderData: (held) => held,
+    refetchInterval: (query) => query.state.data?.actor.videoLoad?.active ? 1500 : false,
   })
 
-  if (answer.isPending) return <PageLoading label="Loading Actors" />
-  if (answer.isError) return <main>That Actor could not be read.</main>
+  if (answer.isPending) return <PageLoading label="Loading this Actor" />
 
-  const write = (searchValue: string | undefined, pageValue: number | undefined) => {
-    const next = new URLSearchParams(parameters)
-    if (searchValue !== undefined) {
-      if (searchValue) next.set('search', searchValue)
-      else next.delete('search')
-      next.delete('page')
-    }
-    if (pageValue !== undefined) {
-      if (pageValue === 1) next.delete('page')
-      else next.set('page', String(pageValue))
-    }
-    setParameters(next)
-    window.scrollTo({ top: 0 })
-  }
-
-  if (id) {
-    const selected = answer.data as ActorVideos
-    const videos = selected.videos
-    const pages = Math.max(1, Math.ceil(Number(videos.total) / Number(videos.pageSize)))
-    return (
-      <VideoContextView
-        title={selected.actor.title}
-        backTo="/actors"
-        backLabel="All Actors"
-        releaseAction={releasePath({ actor: selected.actor.prdbId }, location.pathname + location.search)}
-        videos={videos.videos}
-        search={search}
-        page={Number(videos.page)}
-        pages={pages}
-        total={Number(videos.total)}
-        setFilter={(value) => write(value, undefined)}
-        goTo={(wanted) => write(undefined, wanted)}
-        videoAction={(video) => (
-          <Link to={videoReleasePath(video.prdbId, location.pathname + location.search)}>
-            Search Indexers
-          </Link>
-        )}
-        contextAction={(
-          <PreferenceButton
-            active={selected.actor.favourite}
-            activeLabel="Unfavourite"
-            inactiveLabel="Favourite"
-            write={(desired) => setFavouriteActor(selected.actor.prdbId, desired)}
-          />
-        )}
-        contextDetail={<ActorProfileDetails actor={selected.actor} />}
-      />
-    )
-  }
-
-  const directory = answer.data as ActorPage
-  const pages = Math.max(1, Math.ceil(Number(directory.total) / Number(directory.pageSize)))
+  const actor = answer.data?.actor
   return (
-    <DirectoryView
-      title="Actors"
-      noun="Actor"
-      items={directory.actors.map((actor) => ({
-        prdbId: actor.prdbId,
-        title: actor.name,
-        videoCount: Number(actor.videoCount),
-        favourite: actor.favourite,
-        artworkPath: `/api/artwork/actors/${actor.prdbId}`,
-      }))}
-      search={search}
-      page={Number(directory.page)}
-      pages={pages}
-      total={Number(directory.total)}
-      selectPath={(actor) => `/actors/${actor.prdbId}`}
-      releasePath={(actor) => releasePath({ actor: actor.prdbId }, location.pathname + location.search)}
-      setFilter={(value) => write(value, undefined)}
-      goTo={(wanted) => write(undefined, wanted)}
-      scope={scope}
-      setScope={(nextScope) => {
-        const next = new URLSearchParams(parameters)
-        if (nextScope === 'All') next.set('scope', 'all')
-        else next.delete('scope')
-        next.delete('page')
-        setParameters(next)
-      }}
-      toggleFavourite={(actor) => (
-        <PreferenceButton
-          active={actor.favourite}
-          activeLabel="Unfavourite"
-          inactiveLabel="Favourite"
-          iconOnly
-          write={(desired) => setFavouriteActor(actor.prdbId, desired)}
-        />
+    <ContextPage
+      back={{ to: '/actors', label: 'All Actors' }}
+      busy={answer.isFetching}
+      detail={actor && <ActorProfileDetails actor={actor} />}
+      favourite={actor && (
+        <PreferenceButton active={actor.favourite} write={(desired) => setFavouriteActor(actor.prdbId, desired)} />
       )}
-    />
+      releasesTo={releasePath({ actor: id }, location.pathname + location.search)}
+      search={search}
+      setSearch={(value) => change({ search: value })}
+      title={actor?.title ?? 'Actor'}
+      total={Number(answer.data?.videos.total ?? 0)}
+    >
+      <ListResults
+        empty={<strong>{search ? 'No videos match this search.' : 'No videos of this Actor are known here yet.'}</strong>}
+        goTo={goTo}
+        loading={<CardGridLoading />}
+        of="this Actor"
+        page={page}
+        paged={(data) => data.videos}
+        query={answer}
+      >
+        {(data) => <VideoGrid includeSite page={data.videos} />}
+      </ListResults>
+      <VideoPreview page={answer.data?.videos} />
+    </ContextPage>
   )
+}
+
+function countVideos(count: number | string): string {
+  return `${Number(count).toLocaleString('en')} ${Number(count) === 1 ? 'video' : 'videos'}`
 }
 
 function ActorProfileDetails({ actor }: { actor: ActorVideos['actor'] }) {
@@ -163,7 +161,6 @@ function ActorProfileDetails({ actor }: { actor: ActorVideos['actor'] }) {
         title={actor.title}
         frameClassName={styles.actorPortrait}
         imageClassName={styles.actorPortraitImage}
-        absentClassName={styles.directoryAbsent}
       />
       <div className={styles.actorProfileBody}>
         <p className={styles.actorSummary}>{[actor.nationality, describeCareer(actor.careerStart, actor.careerEnd)].filter(Boolean).join(' · ')}</p>

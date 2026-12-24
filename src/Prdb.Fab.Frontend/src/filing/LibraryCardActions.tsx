@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
@@ -8,23 +8,24 @@ import {
   type LibraryEntryDeletePreview,
   type LibraryPage,
 } from '../api/client.ts'
-import { Icon } from '../catalogue/CardActions.tsx'
+import { MoreMenu } from '../catalogue/CardActions.tsx'
 import actions from '../catalogue/CardActions.module.css'
 import { prdbVideoUrl } from '../catalogue/prdb.ts'
 import { videoReleasePath } from '../release/routes.ts'
 import { ConfirmationDialog } from '../ui/ConfirmationDialog.tsx'
+import { Icon } from '../ui/Icon.tsx'
 import filing from './Filing.module.css'
 
 type LibraryCard = LibraryPage['entries'][number]
 
+/**
+ * A Library card's own acts. They are all rare — what the card is for is the
+ * page of the Entry behind it — so they are a menu and not a row of buttons.
+ */
 export function LibraryCardActions({ entry, returnTo }: { entry: LibraryCard; returnTo: string }) {
   const queries = useQueryClient()
-  const [menuOpen, setMenuOpen] = useState(false)
   const [confirmation, setConfirmation] = useState<LibraryEntryDeletePreview | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
-  const menuId = useId()
-  const menu = useRef<HTMLSpanElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
   const preview = useMutation({
     mutationFn: () => previewLibraryEntryDelete(entry.id),
     onSuccess: (answer) => {
@@ -56,96 +57,36 @@ export function LibraryCardActions({ entry, returnTo }: { entry: LibraryCard; re
         queries.invalidateQueries({ queryKey: ['reporting-settings'] }),
       ])
     },
-    onError: (error) => setProblem(messageOf(error)),
+    onError: (error) => {
+      setConfirmation(null)
+      setProblem(messageOf(error))
+    },
   })
-
-  useEffect(() => {
-    if (!menuOpen) return
-
-    const closeOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !menu.current?.contains(event.target)) {
-        setMenuOpen(false)
-      }
-    }
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setMenuOpen(false)
-        trigger.current?.focus()
-      }
-    }
-
-    document.addEventListener('pointerdown', closeOutside)
-    window.addEventListener('keydown', closeOnEscape)
-    return () => {
-      document.removeEventListener('pointerdown', closeOutside)
-      window.removeEventListener('keydown', closeOnEscape)
-    }
-  }, [menuOpen])
 
   const totalBytes = confirmation?.files.reduce((total, file) => total + Number(file.sizeBytes), 0) ?? 0
 
-  return <span className={actions.control}>
-    <span className={actions.actions}>
-      <Link
-        aria-label={`Find another Release for ${entry.title}`}
-        className={actions.primary}
-        title={`Find another Release for ${entry.title}`}
-        to={videoReleasePath(entry.id, returnTo)}
-      >
+  return <>
+    <MoreMenu title={entry.title}>
+      <Link to={videoReleasePath(entry.id, returnTo)}>
         <Icon name="search" />
         <span>Find another Release</span>
       </Link>
-
-      <span
-        className={actions.more}
-        onBlur={(event) => {
-          if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) {
-            setMenuOpen(false)
-          }
-        }}
-        ref={menu}
+      <a href={prdbVideoUrl(entry.id)} rel="noreferrer" target="_blank">
+        <Icon name="external" />
+        <span>Open in prdb</span>
+      </a>
+      <button
+        className={actions.dangerAction}
+        disabled={preview.isPending}
+        onClick={() => preview.mutate()}
+        type="button"
       >
-        <button
-          aria-controls={menuOpen ? menuId : undefined}
-          aria-expanded={menuOpen}
-          aria-haspopup="true"
-          aria-label={`More actions for ${entry.title}`}
-          className={actions.iconButton}
-          onClick={() => setMenuOpen((current) => !current)}
-          ref={trigger}
-          title="More actions"
-          type="button"
-        >
-          <Icon name="more" />
-        </button>
+        <Icon name="delete" />
+        <span>Delete Video…</span>
+      </button>
+    </MoreMenu>
 
-        {menuOpen && <span className={actions.menu} id={menuId}>
-          <a
-            href={prdbVideoUrl(entry.id)}
-            onClick={() => setMenuOpen(false)}
-            rel="noreferrer"
-            target="_blank"
-          >
-            <Icon name="external" />
-            <span>Open in prdb</span>
-          </a>
-          <button
-            className={actions.dangerAction}
-            disabled={preview.isPending}
-            onClick={() => {
-              setMenuOpen(false)
-              preview.mutate()
-            }}
-            type="button"
-          >
-            <Icon name="delete" />
-            <span>{preview.isPending ? 'Checking files…' : 'Delete Video…'}</span>
-          </button>
-        </span>}
-      </span>
-    </span>
-
-    {problem && <span className={actions.error} role="alert">{problem}</span>}
+    {problem && <span className={`${actions.error} ${actions.ownRow}`} role="alert">{problem}</span>}
 
     {confirmation && <ConfirmationDialog
       title={`Delete “${entry.title}” permanently?`}
@@ -165,7 +106,7 @@ export function LibraryCardActions({ entry, returnTo }: { entry: LibraryCard; re
         </li>)}
       </ul>
     </ConfirmationDialog>}
-  </span>
+  </>
 }
 
 function messageOf(error: unknown): string {

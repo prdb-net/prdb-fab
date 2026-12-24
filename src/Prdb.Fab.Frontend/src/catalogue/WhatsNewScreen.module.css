@@ -1,0 +1,13 @@
+.arrivals {
+  background: var(--good-surface);
+  border: 1px solid var(--good-line);
+  border-radius: 999px;
+  color: var(--good-text);
+  font-size: 0.78rem;
+  padding: 0.2rem 0.65rem;
+  text-decoration: none;
+}
+
+a.arrivals:hover {
+  text-decoration: underline;
+}

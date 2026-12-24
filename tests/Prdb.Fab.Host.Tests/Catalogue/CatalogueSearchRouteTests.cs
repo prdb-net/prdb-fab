@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Prdb.Fab.Core.Acquisition;
 using Prdb.Fab.Core.Connections;
 using Prdb.Fab.Core.ReleaseDiscovery;
+using Prdb.Fab.Core.Sync;
 using Prdb.Fab.Infrastructure.Persistence;
 
 using Xunit;
@@ -46,6 +47,54 @@ public sealed class CatalogueSearchRouteTests
         var page = await ReadAsync(client, query + "&sort=TitleAscending");
 
         Assert.Equal(expected.Split(','), page.Videos.Select(video => video.Title));
+    }
+
+    /// <summary>
+    /// What the filter returns has to be what its card can do. Each of these
+    /// Videos has a usable Release in the cache and no Download to offer: one
+    /// answer has lapsed, one Video is held, and one is being processed.
+    /// </summary>
+    [Fact]
+    public async Task Download_ready_returns_only_Videos_whose_card_offers_a_Download()
+    {
+        await using var application = new FabApplication();
+        using var client = await application.SignedInClientAsync();
+        await SeedAsync(application);
+
+        await using (var scope = application.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            var now = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow();
+            var videos = await context.CatalogueVideos.ToDictionaryAsync(
+                row => row.Title, TestContext.Current.CancellationToken);
+            var indexer = await context.Indexers.SingleAsync(TestContext.Current.CancellationToken);
+            context.Releases.AddRange(
+                Release(indexer.Id, videos["Old available"].Id, "lapsed", now - RecentWindow.RevalidateAfter),
+                Release(indexer.Id, videos["Held scene"].Id, "held", now),
+                Release(indexer.Id, videos["Wanted scene"].Id, "processing", now));
+            context.Downloads.Add(new DownloadRow
+            {
+                Id = Guid.CreateVersion7(),
+                VideoId = videos["Wanted scene"].PrdbId,
+                IndexerId = indexer.Id,
+                DerivedReleaseId = "completed",
+                SubmittedName = "Wanted.Scene",
+                State = DownloadState.Completed,
+                OutstandingSince = Noon,
+                CreatedAt = Noon,
+                OriginIsPerson = true,
+            });
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var ready = await ReadAsync(client, "filter=DownloadReady&sort=TitleAscending");
+        var needsSearch = await ReadAsync(client, "filter=NeedsSearch&sort=TitleAscending");
+
+        Assert.Equal(["Ready scene"], ready.Videos.Select(video => video.Title));
+        Assert.Equal(1, ready.Total);
+        Assert.Equal(
+            ["Newest available", "Old available", "Undated available"],
+            needsSearch.Videos.Select(video => video.Title));
     }
 
     [Fact]
@@ -164,20 +213,11 @@ public sealed class CatalogueSearchRouteTests
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         context.WantedVideos.Add(new WantedVideoRow { VideoId = wanted.Id, SinceAt = Noon });
-        context.Releases.Add(new ReleaseRow
-        {
-            IndexerId = indexer.Id,
-            DerivedReleaseId = "ready",
-            RawGuid = "ready",
-            Title = "Ready.Scene.1080p",
-            NormalisedTitle = "ready scene 1080p",
-            Categories = "[]",
-            DownloadUrl = "https://indexer.invalid/ready.nzb",
-            IdentificationState = IdentificationState.Matched,
-            LastIdentifiedAt = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow(),
-            Confidence = IdentificationConfidence.Exact,
-            VideoId = ready.Id,
-        });
+        context.Releases.Add(Release(
+            indexer.Id,
+            ready.Id,
+            "ready",
+            scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow()));
         context.LibraryEntries.Add(new LibraryEntryRow
         {
             VideoId = held.PrdbId,
@@ -205,6 +245,21 @@ public sealed class CatalogueSearchRouteTests
         });
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
+
+    private static ReleaseRow Release(Guid indexerId, long videoId, string identity, DateTimeOffset identifiedAt) => new()
+    {
+        IndexerId = indexerId,
+        DerivedReleaseId = identity,
+        RawGuid = identity,
+        Title = identity,
+        NormalisedTitle = identity,
+        Categories = "[]",
+        DownloadUrl = $"https://indexer.invalid/{identity}.nzb",
+        IdentificationState = IdentificationState.Matched,
+        LastIdentifiedAt = identifiedAt,
+        Confidence = IdentificationConfidence.Exact,
+        VideoId = videoId,
+    };
 
     /// <summary>Undated Videos with nothing about them but their titles.</summary>
     private static async Task SeedTitlesAsync(FabApplication application, params string[] titles)

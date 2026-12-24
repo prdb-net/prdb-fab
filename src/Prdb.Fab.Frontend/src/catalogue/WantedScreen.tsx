@@ -1,133 +1,125 @@
-import { SyncControl } from './SyncControl.tsx'
-import { AutopilotPanel } from '../settings/AutopilotPanel.tsx'
-import { PageNotice } from '../ui/PageNotice.tsx'
-import { readPage } from '../ui/paging.ts'
 import { useQuery } from '@tanstack/react-query'
-import { useLocation, useSearchParams } from 'react-router'
 
-import { listWanted } from '../api/client.ts'
-import { Grid } from './Grid.tsx'
+import { listWanted, type CatalogueVideoFilter, type WantedVideoSort } from '../api/client.ts'
+import { AutopilotPanel } from '../settings/AutopilotPanel.tsx'
+import list from '../ui/List.module.css'
+import { ListPage, ListResults } from '../ui/ListPage.tsx'
+import { choice, useListAddress } from '../ui/paging.ts'
+import { SearchField } from '../ui/SearchField.tsx'
+import { VideoGrid, VideoPreview } from './ContextBrowse.tsx'
+import { CardGridLoading } from './Grid.tsx'
 import { wantedKey } from './state.ts'
-import styles from './Wanted.module.css'
-import { PageLoading } from '../shell/LoadingScreen.tsx'
-import { CardActions } from './CardActions.tsx'
-import { PreviewOverlay } from './Preview.tsx'
-import { usePreview } from './preview.ts'
-import { Loaded } from '../ui/Loaded.tsx'
+import { SyncControl } from './SyncControl.tsx'
+import { filterLabels } from './videoChoices.ts'
+
+const filters: readonly CatalogueVideoFilter[] = ['All', 'DownloadReady', 'NeedsSearch', 'Outstanding', 'Held']
+
+const sorts: readonly WantedVideoSort[] = [
+  'WantedDescending',
+  'WantedAscending',
+  'ReleaseDateDescending',
+  'ReleaseDateAscending',
+  'TitleAscending',
+  'TitleDescending',
+]
+
+const sortLabels: Record<WantedVideoSort, string> = {
+  WantedDescending: 'Recently wanted',
+  WantedAscending: 'Wanted longest',
+  ReleaseDateDescending: 'Newest release',
+  ReleaseDateAscending: 'Oldest release',
+  TitleAscending: 'Title, A–Z',
+  TitleDescending: 'Title, Z–A',
+}
 
 /**
  * The wanted list, and where setting up ends.
  *
  * ADR 0010 always described this as the last step's destination, with the first
  * sync visibly running, because `VISION.md` measures onboarding by whether it
- * leads to a first download rather than by whether it completes. What stood
- * here until the catalogue existed was a page saying so; this replaces it.
+ * leads to a first download rather than by whether it completes.
  *
  * The list is prdb account state projected locally. ADR 0048 lets a person
  * change it here through the governed backend write path without exposing the
  * account key to the browser.
  */
 export function WantedScreen() {
-  // ADR 0036: where in the grid the user is, in the address.
-  const [parameters, setParameters] = useSearchParams()
-  const location = useLocation()
-  const page = readPage(parameters)
-  const { openPreview } = usePreview()
-  const here = location.pathname + location.search
-
+  const { parameters, page, change, goTo } = useListAddress()
+  const search = parameters.get('search') ?? ''
+  const filter = choice(parameters.get('filter'), filters, 'All')
+  const sort = choice(parameters.get('sort'), sorts, 'WantedDescending')
   const wanted = useQuery({
-    queryKey: wantedKey(page),
-    queryFn: () => listWanted(page),
+    queryKey: wantedKey(page, search, filter, sort),
+    queryFn: () => listWanted(page, search, filter, sort),
     placeholderData: (held) => held,
   })
-
   const total = Number(wanted.data?.total ?? 0)
-  const pageSize = Number(wanted.data?.pageSize ?? 24)
-  const pages = Math.max(1, Math.ceil(total / pageSize))
-  const shownPage = Number(wanted.data?.page ?? page)
-  const unavailable = wanted.data !== undefined && !wanted.isError && !wanted.isPlaceholderData && page > pages
-
-  const goTo = (to: number) => {
-    const next = new URLSearchParams(parameters)
-    if (to === 1) next.delete('page')
-    else next.set('page', String(to))
-    setParameters(next)
-    window.scrollTo({ top: 0 })
-  }
-
-  if (wanted.isPending && !wanted.data) {
-    return <PageLoading label="Loading Wanted videos" />
-  }
-
-  if (wanted.isError) {
-    return <main className={styles.screen} aria-busy={wanted.isFetching}>
-      <h1>Wanted</h1>
-      <Loaded query={wanted} of="the Wanted list">{() => null}</Loaded>
-    </main>
-  }
+  const narrowed = Boolean(search) || filter !== 'All'
 
   return (
-    <main className={styles.screen} aria-busy={wanted.isFetching}>
-      <div className={styles.heading}>
-        <span className={styles.count}>{total} videos · Page {shownPage} of {pages}</span>
-        <SyncControl surface="wanted" />
-      </div>
-
+    <ListPage
+      aside={<SyncControl surface="wanted" />}
+      busy={wanted.isFetching}
+      count={wanted.data && `${total.toLocaleString('en')} ${total === 1 ? 'video' : 'videos'}`}
+      help={<>
+        Changes made here are written back to your connected prdb account.
+        Videos you already have are marked <strong>In Library</strong>. For the
+        rest, <strong>Download</strong> starts the best eligible Release at your
+        preferred Quality or below, and <strong>Find Release</strong> or{' '}
+        <strong>Check Releases</strong> opens the Release page.
+      </>}
+      title="Wanted"
+    >
       <AutopilotPanel compact />
 
-      {total > 0 && (
-        <details className={styles.guide}>
-          <summary>How Wanted works</summary>
-          <p>
-            Changes made here are written back to your connected prdb account.
-            Videos you already have are marked <strong>In Library</strong>. For the rest,
-            Download starts the best eligible Release at your preferred Quality or below,
-            and Search opens the Release page to inspect or find one.
-          </p>
-        </details>
-      )}
-
       {wanted.data?.recentWindowFilling && (
-        <p className={styles.working}>
+        <p className={list.progress}>
           Syncing prdb updates from the last 90 days. You can browse and download
           available Videos while the sync continues.
         </p>
       )}
 
-      <PageNotice page={page} pages={pages} pending={wanted.isFetching} previousPage={wanted.isPlaceholderData ? shownPage : undefined} unavailable={unavailable} />
-
-      {unavailable ? null : total === 0 ? (
-        <div className={styles.empty}>{empty(wanted.data?.feedHasRun === true)}</div>
-      ) : (
-        <>
-          <Grid compact
-            videos={wanted.data?.videos ?? []}
-            onOpen={(video) => openPreview(video.prdbId)}
-            action={(video) => (
-              <CardActions
-                video={video}
-                returnTo={here}
-              />
-            )}
-          />
-
-          {pages > 1 && !unavailable && (
-            <nav className={styles.pager}>
-              <button type="button" onClick={() => goTo(page - 1)} disabled={wanted.isFetching || shownPage <= 1}>
-                Newer
-              </button>
-              <span className={styles.where}>
-                Page {shownPage} of {pages}
-              </span>
-              <button type="button" onClick={() => goTo(page + 1)} disabled={wanted.isFetching || shownPage >= pages}>
-                Older
-              </button>
-            </nav>
-          )}
-        </>
+      {/* Nothing to narrow, until there is a list or a filter to take off it. */}
+      {(total > 0 || narrowed) && (
+        <div className={list.controls}>
+          <SearchField apply={(value) => change({ search: value })} label="Search Wanted" value={search} />
+          <select
+            aria-label="Show Wanted videos"
+            className={list.field}
+            name="filter"
+            onChange={(event) => change({ filter: event.target.value === 'All' ? null : event.target.value })}
+            value={filter}
+          >
+            {filters.map((value) => <option key={value} value={value}>{filterLabels[value]}</option>)}
+          </select>
+          <select
+            aria-label="Sort Wanted videos"
+            className={list.field}
+            name="sort"
+            onChange={(event) => change({ sort: event.target.value === 'WantedDescending' ? null : event.target.value })}
+            value={sort}
+          >
+            {sorts.map((value) => <option key={value} value={value}>{sortLabels[value]}</option>)}
+          </select>
+        </div>
       )}
-      <PreviewOverlay returnTo={here} videos={wanted.data?.videos ?? []} />
-    </main>
+
+      <ListResults
+        empty={narrowed ? <>
+          <strong>No Wanted videos match.</strong>
+          <p><button className={list.button} onClick={() => change({ search: null, filter: null })} type="button">Clear filters</button></p>
+        </> : <EmptyList feedHasRun={wanted.data?.feedHasRun === true} />}
+        goTo={goTo}
+        loading={<CardGridLoading />}
+        of="the Wanted list"
+        page={page}
+        paged={(data) => data}
+        query={wanted}
+      >
+        {(data) => <VideoGrid includeSite page={data} />}
+      </ListResults>
+      <VideoPreview page={wanted.data} />
+    </ListPage>
   )
 }
 
@@ -138,21 +130,12 @@ export function WantedScreen() {
  * nothing on their list when it simply has not arrived is the difference
  * between a tool that is working and a tool that looks broken.
  */
-function empty(feedHasRun: boolean) {
-  return feedHasRun ? (
-    <>
-      <p>Nothing is on your wanted list.</p>
-      <p>
-        Mark a Video as Wanted in prdb. It will appear here after the next
-        background sync.
-      </p>
-    </>
-  ) : (
-    <>
-      <p>Your wanted list has not been read yet.</p>
-      <p>
-        The first sync starts automatically after your prdb key is saved.
-      </p>
-    </>
-  )
+function EmptyList({ feedHasRun }: { feedHasRun: boolean }) {
+  return feedHasRun ? <>
+    <strong>Nothing is on your Wanted list.</strong>
+    <p>Mark a Video with the bookmark on its picture, here or in prdb.</p>
+  </> : <>
+    <strong>Your Wanted list has not been read yet.</strong>
+    <p>The first sync starts automatically after your prdb key is saved.</p>
+  </>
 }

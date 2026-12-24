@@ -61,13 +61,13 @@
 }
 
 .dangerButton {
-  border-color: #6f3935;
-  color: #f1a29c;
+  border-color: var(--bad-line);
+  color: var(--bad-text);
 }
 
 .dangerButton:not(:disabled):hover {
-  background: #402321;
-  border-color: #6f3935;
+  background: var(--bad-surface);
+  border-color: var(--bad-line);
 }
 
 /*
@@ -245,13 +245,13 @@
 }
 
 .primaryButton {
-  border-color: #376b96;
-  color: #b6d8f4;
+  border-color: var(--info-line);
+  color: var(--info-text);
 }
 
 .primaryButton:not(:disabled):hover {
-  background: #182b3d;
-  border-color: #376b96;
+  background: var(--info-surface);
+  border-color: var(--info-line);
 }
 
 /* What a channel sends: available without being in the way. */
