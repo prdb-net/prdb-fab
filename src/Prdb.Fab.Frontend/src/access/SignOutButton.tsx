@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
-import { signOut } from '../api/client.ts'
+import { signOut, type AccessState } from '../api/client.ts'
 import { accessStateKey } from './state.ts'
 import styles from './Access.module.css'
 
@@ -18,9 +18,18 @@ export function SignOutButton() {
     mutationFn: signOut,
     onSettled: async () => {
       // Whatever happened, the answer comes from the state endpoint rather than
-      // from what this call returned.
-      queries.clear()
+      // from what this call returned. It is asked before anything is dropped:
+      // clearing the cache first would remove the very query AccessGate is
+      // watching, and nothing would be left to ask again.
       await queries.invalidateQueries({ queryKey: accessStateKey })
+
+      const state = queries.getQueryData<AccessState>(accessStateKey)
+      if (state?.signedIn === false) {
+        queries.removeQueries({
+          predicate: (query) => query.queryKey[0] !== accessStateKey[0],
+        })
+        queries.getMutationCache().clear()
+      }
     },
   })
 

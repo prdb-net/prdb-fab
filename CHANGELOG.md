@@ -19,6 +19,17 @@ before changing the tag — the backup file is deliberately not the whole of it.
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-24
+
+This patch release fixes signing out.
+
+### Fixed
+
+- Signing out leads to the sign-in page. Before, the page stayed as it was or went
+  blank until it was reloaded, although the session had already ended.
+- A long download directory no longer makes the Library settings wider than the
+  screen of a phone.
+
 ## [0.26.0] - 2026-12-24
 
 The Review queue is now built around its most common task: prdb already names

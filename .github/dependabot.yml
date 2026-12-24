@@ -61,6 +61,3 @@ updates:
       # Follows the Node version in the Dockerfile and in CI.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
-      # The move to TypeScript 7 is a change of its own; this goes with it.
-      - dependency-name: "typescript"
-        update-types: ["version-update:semver-major"]
