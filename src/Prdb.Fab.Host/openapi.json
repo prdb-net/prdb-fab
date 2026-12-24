@@ -1508,6 +1508,25 @@
         }
       }
     },
+    "/api/catalogue/whats-new/arrivals": {
+      "get": {
+        "tags": [
+          "Catalogue"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsNewArrivals"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/catalogue/whats-new/observed": {
       "post": {
         "tags": [
@@ -1547,6 +1566,29 @@
               ],
               "format": "int32",
               "default": 1
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "default": "All",
+              "$ref": "#/components/schemas/CatalogueVideoFilter"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "default": "WantedDescending",
+              "$ref": "#/components/schemas/WantedVideoSort"
             }
           }
         ],
@@ -11029,6 +11071,15 @@
               "null",
               "string"
             ]
+          },
+          "durationMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -11249,6 +11300,52 @@
           },
           "recentWindowFilling": {
             "type": "boolean"
+          }
+        }
+      },
+      "WantedVideoSort": {
+        "enum": [
+          "WantedDescending",
+          "WantedAscending",
+          "ReleaseDateDescending",
+          "ReleaseDateAscending",
+          "TitleAscending",
+          "TitleDescending"
+        ]
+      },
+      "WhatsNewArrivals": {
+        "required": [
+          "newCount",
+          "started"
+        ],
+        "type": "object",
+        "properties": {
+          "newCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "started": {
+            "type": "boolean"
+          },
+          "newestVideoId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "newestCreatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },

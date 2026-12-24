@@ -1,6 +1,6 @@
 .page {
   margin: 0 auto;
-  max-width: 90rem;
+  max-width: var(--page-width);
   padding: 1.5rem 1rem 3rem;
 }
 

@@ -1,5 +1,6 @@
 import { InfoHelp } from '../ui/InfoHelp.tsx'
 import { PageNotice } from '../ui/PageNotice.tsx'
+import { Pager } from '../ui/Pager.tsx'
 import { readPage } from '../ui/paging.ts'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -244,19 +245,7 @@ function ReleaseTable({
       )}
 
       <PageNotice page={current} pages={pages} />
-      {pages > 1 && current <= pages && (
-        <nav className={styles.pager}>
-          <button type="button" onClick={() => goTo(current - 1)} disabled={current <= 1}>
-            Newer
-          </button>
-          <span>
-            Page {current} of {pages}
-          </span>
-          <button type="button" onClick={() => goTo(current + 1)} disabled={current >= pages}>
-            Older
-          </button>
-        </nav>
-      )}
+      <Pager goTo={goTo} page={current} pages={pages} />
 
     </main>
   )

@@ -101,6 +101,61 @@ public sealed class WantedListTests
             read.Videos.Select(video => video.Title));
     }
 
+    /// <summary>
+    /// A list of hundreds is only usable if it can be narrowed, and a total
+    /// that still counted the rest would page into nothing.
+    /// </summary>
+    [Fact]
+    public async Task The_list_is_searched_filtered_and_sorted_before_it_is_counted()
+    {
+        await using var database = await CreateAsync(new FakePrdbApi());
+
+        await WantAsync(database, Video(1), "banana scene", Noon.AddDays(-1), new DateOnly(2026, 1, 1), 1_800_000);
+        await WantAsync(database, Video(2), "Apple scene", Noon.AddDays(-2), new DateOnly(2026, 3, 1));
+        await WantAsync(database, Video(3), "Cherry scene", Noon.AddDays(-3));
+        await WantAsync(database, Video(4), "Something else", Noon.AddDays(-4), new DateOnly(2026, 2, 1));
+        await using (var scope = database.Scope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            context.LibraryEntries.Add(new LibraryEntryRow
+            {
+                VideoId = Video(2),
+                EntryDirectory = "/library/apple",
+                FiledAt = Noon,
+            });
+            context.VideoFiles.Add(new VideoFileRow
+            {
+                Id = Guid.CreateVersion7(),
+                LibraryEntryVideoId = Video(2),
+                FiledPath = "/library/apple/video.mkv",
+                QualityLabel = "1080p",
+            });
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var searched = await ReadAsync(database, "scene", sort: WantedVideoSort.TitleAscending);
+        Assert.Equal(["Apple scene", "banana scene", "Cherry scene"], searched.Videos.Select(video => video.Title));
+        Assert.Equal(3, searched.Total);
+        Assert.Equal(1_800_000, searched.Videos[1].DurationMs);
+
+        var held = await ReadAsync(database, filter: CatalogueVideoFilter.Held);
+        Assert.Equal(["Apple scene"], held.Videos.Select(video => video.Title));
+        Assert.Equal(1, held.Total);
+
+        var missing = await ReadAsync(database, "scene", CatalogueVideoFilter.NeedsSearch, WantedVideoSort.WantedAscending);
+        Assert.Equal(["Cherry scene", "banana scene"], missing.Videos.Select(video => video.Title));
+
+        // Undated Videos stay at the end in both directions.
+        var newest = await ReadAsync(database, sort: WantedVideoSort.ReleaseDateDescending);
+        var oldest = await ReadAsync(database, sort: WantedVideoSort.ReleaseDateAscending);
+        Assert.Equal(
+            ["Apple scene", "Something else", "banana scene", "Cherry scene"],
+            newest.Videos.Select(video => video.Title));
+        Assert.Equal(
+            ["banana scene", "Something else", "Apple scene", "Cherry scene"],
+            oldest.Videos.Select(video => video.Title));
+    }
+
     [Fact]
     public async Task Becoming_wanted_puts_an_already_held_title_back_into_backwards_screening()
     {
@@ -170,13 +225,17 @@ public sealed class WantedListTests
         return database;
     }
 
-    private static async Task<WantedList> ReadAsync(TestDatabase database)
+    private static async Task<WantedList> ReadAsync(
+        TestDatabase database,
+        string? search = null,
+        CatalogueVideoFilter filter = CatalogueVideoFilter.All,
+        WantedVideoSort sort = WantedVideoSort.WantedDescending)
     {
         await using var scope = database.Scope();
 
         return await scope.ServiceProvider
             .GetRequiredService<CatalogueBrowse>()
-            .WantedAsync(page: 1, TestContext.Current.CancellationToken);
+            .WantedAsync(page: 1, TestContext.Current.CancellationToken, search, filter, sort);
     }
 
     private static async Task RunFeedAsync(TestDatabase database)
@@ -196,12 +255,21 @@ public sealed class WantedListTests
         TestDatabase database,
         Guid prdbId,
         string title,
-        DateTimeOffset since)
+        DateTimeOffset since,
+        DateOnly? released = null,
+        long? durationMs = null)
     {
         await using var scope = database.Scope();
         var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
 
-        var video = new CatalogueVideoRow { PrdbId = prdbId, Title = title };
+        var video = new CatalogueVideoRow
+        {
+            PrdbId = prdbId,
+            Title = title,
+            NormalisedTitle = ComparisonForm.Of(title),
+            ReleaseDate = released,
+            DurationMs = durationMs,
+        };
 
         context.CatalogueVideos.Add(video);
 

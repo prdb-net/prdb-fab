@@ -62,6 +62,8 @@ export type SpriteTileView = Schema['SpriteTileView']
 export type CatalogueVideoFilter = Schema['CatalogueVideoFilter']
 export type CatalogueVideoSort = Schema['CatalogueVideoSort']
 export type LibraryEntrySort = Schema['LibraryEntrySort']
+export type WantedVideoSort = Schema['WantedVideoSort']
+export type WhatsNewArrivals = Schema['WhatsNewArrivals']
 export type WhatsNewPage = Schema['WhatsNewPage']
 export type AccountPreferenceVerdict = Schema['AccountPreferenceVerdict']
 export type WantedList = Schema['WantedList']
@@ -419,6 +421,11 @@ export async function listWhatsNew(page: number): Promise<WhatsNewPage> {
   return json<WhatsNewPage>(await fetch(`/api/catalogue/whats-new?page=${page}`))
 }
 
+/** How much is new since What's New was last read whole. */
+export async function readWhatsNewArrivals(): Promise<WhatsNewArrivals> {
+  return json<WhatsNewArrivals>(await fetch('/api/catalogue/whats-new/arrivals'))
+}
+
 export async function observeWhatsNew(videoId: number | string, createdAt: string): Promise<void> {
   await post<unknown>('/api/catalogue/whats-new/observed', { videoId, createdAt })
 }
@@ -426,8 +433,15 @@ export async function observeWhatsNew(videoId: number | string, createdAt: strin
 /**
  * The connected account's Wanted state, projected locally.
  */
-export async function listWanted(page: number): Promise<WantedList> {
-  return json<WantedList>(await fetch(`/api/catalogue/wanted?page=${page}`))
+export async function listWanted(
+  page: number,
+  search: string,
+  filter: CatalogueVideoFilter,
+  sort: WantedVideoSort,
+): Promise<WantedList> {
+  return json<WantedList>(
+    await fetch(`/api/catalogue/wanted?${parameters({ page: String(page), search, filter, sort })}`),
+  )
 }
 
 export async function listVideos(

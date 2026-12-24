@@ -32,8 +32,8 @@
 
 .libraryNotice {
   align-items: center;
-  background: #132f28;
-  border: 1px solid #37816a;
+  background: var(--good-surface);
+  border: 1px solid var(--good-line);
   border-radius: var(--radius);
   display: flex;
   gap: 1rem;
@@ -48,7 +48,7 @@
 }
 
 .libraryNotice h2 {
-  color: #a5ecd0;
+  color: var(--good-text);
   font-size: 1.05rem;
 }
 
@@ -305,29 +305,6 @@
   color: var(--text);
   cursor: pointer;
   padding: 0.45rem 0.8rem;
-}
-
-.pager {
-  align-items: center;
-  color: var(--text-quiet);
-  display: flex;
-  gap: 1rem;
-  justify-content: center;
-  margin-top: 2rem;
-}
-
-.pager button {
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  color: var(--text);
-  cursor: pointer;
-  padding: 0.4rem 0.9rem;
-}
-
-.pager button:disabled {
-  color: var(--text-quiet);
-  cursor: default;
 }
 
 .action {

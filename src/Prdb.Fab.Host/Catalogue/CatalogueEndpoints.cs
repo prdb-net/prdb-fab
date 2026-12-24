@@ -42,6 +42,10 @@ public static class CatalogueEndpoints
             CancellationToken cancellationToken,
             int page = 1) =>
             TypedResults.Ok(await browse.WhatsNewAsync(page, cancellationToken)));
+        group.MapGet("/whats-new/arrivals", async (
+            CatalogueBrowse browse,
+            CancellationToken cancellationToken) =>
+            TypedResults.Ok(await browse.WhatsNewArrivalsAsync(cancellationToken)));
         group.MapPost("/whats-new/observed", async (
             WhatsNewObservation observation,
             CatalogueBrowse browse,
@@ -59,8 +63,11 @@ public static class CatalogueEndpoints
         group.MapGet("/wanted", async (
             CatalogueBrowse browse,
             CancellationToken cancellationToken,
-            int page = 1) =>
-            TypedResults.Ok(await browse.WantedAsync(page, cancellationToken)));
+            int page = 1,
+            string? search = null,
+            CatalogueVideoFilter filter = CatalogueVideoFilter.All,
+            WantedVideoSort sort = WantedVideoSort.WantedDescending) =>
+            TypedResults.Ok(await browse.WantedAsync(page, cancellationToken, search, filter, sort)));
 
         group.MapGet("/videos", async (
             CatalogueBrowse browse,

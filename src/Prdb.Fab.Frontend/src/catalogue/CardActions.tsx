@@ -1,38 +1,38 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import { downloadBest, setWanted, type VideoCard } from '../api/client.ts'
 import { videoReleasePath } from '../release/routes.ts'
+import { Icon } from '../ui/Icon.tsx'
+import { PreferenceProblem } from './PreferenceButton.tsx'
 import { prdbVideoUrl } from './prdb.ts'
 import styles from './CardActions.module.css'
+import { usePreference } from './toggle.ts'
 
 /**
- * The compact action language shared by catalogue cards: one named primary
- * act, one familiar state toggle, and an overflow for everything less frequent.
- * A surface may add its own contextual destination to that overflow without
- * changing the controls a person learns from the other catalogue grids.
+ * What a person can do with a Video, the same on every surface that shows one:
+ * one act or destination, and a menu for everything less frequent.
+ *
+ * Only a Download is drawn as the thing to press. It is the one act here that
+ * starts something; everything else leads somewhere, and a page of cards on
+ * which every button shouts says nothing about which of them can be downloaded.
  */
 export function CardActions({
   video,
   returnTo,
   includeSite = false,
   menuAbove = false,
+  wantedInRow = false,
 }: {
   video: VideoCard
   returnTo: string
   includeSite?: boolean
   menuAbove?: boolean
+  /** A card marks Wanted on its picture. A Preview has none to put it on. */
+  wantedInRow?: boolean
 }) {
   const cache = useQueryClient()
-  const preference = useMutation({
-    mutationFn: () => setWanted(video.prdbId, !video.wanted),
-    onSuccess: async (verdict) => {
-      if (verdict.outcome === 'Updated') {
-        await cache.invalidateQueries({ queryKey: ['catalogue'] })
-      }
-    },
-  })
   const download = useMutation({
     mutationFn: () => downloadBest(video.prdbId),
     onSuccess: async () => {
@@ -43,130 +43,128 @@ export function CardActions({
       ])
     },
   })
-  const preferenceVerdict = preference.data
-  const preferenceProblem = preference.error?.message
-    ?? (preferenceVerdict && preferenceVerdict.outcome !== 'Updated' ? preferenceVerdict.detail : null)
-  const downloadVerdict = download.data
-  const downloadFailed = downloadVerdict
-    && !['Submitted', 'Pending', 'SubmissionUnknown'].includes(downloadVerdict.outcome)
-  const downloadProblem = download.error?.message ?? (downloadFailed ? downloadVerdict.detail : null)
-  const problem = downloadProblem ?? preferenceProblem
+  const verdict = download.data
+  const refused = verdict && !['Submitted', 'Pending', 'SubmissionUnknown'].includes(verdict.outcome)
+  const problem = download.error?.message ?? (refused ? verdict.detail : null)
+  const releases = videoReleasePath(video.prdbId, returnTo)
   const held = Boolean(video.heldQualities?.length)
-  const activeDownload = Boolean(video.activeDownloadId)
-  const processing = video.activeDownloadState === 'Completed'
-  const canDownload = video.downloadReady && !activeDownload && !held
-  const releaseLabel = activeDownload
-    ? 'View Download'
-    : held
-      ? 'View Library'
-      : canDownload ? 'Download' : 'Search'
-  const releaseDescription = activeDownload
-    ? `View the ${processing ? 'processing' : 'current'} Download of ${video.title}`
-    : held
-      ? `View ${video.title} in the Library`
-      : canDownload
-      ? `Download the preferred available Quality of ${video.title}`
-      : `Search Indexers for ${video.title}`
-  const primaryPath = activeDownload
-    ? `/downloads/${video.activeDownloadId}`
-    : held
-      ? `/library/${video.prdbId}`
-      : videoReleasePath(video.prdbId, returnTo)
-  const wantedLabel = video.wanted ? 'Remove from Wanted' : 'Mark Wanted'
+  const canDownload = video.downloadReady && !video.activeDownloadId && !held
+  const destination = destinationOf(video, releases)
 
   return (
-    <span className={styles.control}>
-      <span className={styles.actions}>
+    <div className={styles.control}>
+      <div className={styles.actions}>
         {canDownload ? (
           <button
             aria-busy={download.isPending}
-            aria-label={releaseDescription}
-            className={styles.primary}
+            aria-label={`Download the preferred available Quality of ${video.title}`}
+            className={`${styles.primary} ${styles.download}`}
             disabled={download.isPending}
             onClick={() => download.mutate()}
-            title={releaseDescription}
             type="button"
           >
             <Icon name="download" />
-            <span>{download.isPending ? 'Starting…' : releaseLabel}</span>
+            <span>{download.isPending ? 'Starting…' : 'Download'}</span>
           </button>
         ) : (
-          <Link
-            aria-label={releaseDescription}
-            className={styles.primary}
-            title={releaseDescription}
-            to={primaryPath}
-          >
-            <Icon name={activeDownload ? 'download' : held ? 'library' : 'search'} />
-            <span>{releaseLabel}</span>
+          <Link aria-label={`${destination.label}: ${video.title}`} className={styles.primary} to={destination.to}>
+            <span>{destination.label}</span>
           </Link>
         )}
-
-        <button
-          aria-label={wantedLabel}
-          aria-busy={preference.isPending}
-          aria-pressed={video.wanted}
-          className={`${styles.iconButton} ${video.wanted ? styles.wantedButton : ''}`}
-          disabled={preference.isPending}
-          onClick={() => preference.mutate()}
-          title={wantedLabel}
-          type="button"
-        >
-          <Icon active={video.wanted} name="wanted" />
-        </button>
-
-        <MoreActions menuAbove={menuAbove} includeSite={includeSite} video={video} returnTo={returnTo} />
-      </span>
+        {wantedInRow && <WantedButton video={video} />}
+        <MoreMenu above={menuAbove} title={video.title}>
+          {/* Where the button beside it does not already lead there. */}
+          {(canDownload || destination.to !== releases) && (
+            <Link to={releases}>
+              <Icon name="search" />
+              <span>{held ? 'Find another Release' : 'View Releases'}</span>
+            </Link>
+          )}
+          {includeSite && video.sitePrdbId && (
+            <Link to={`/sites/${video.sitePrdbId}`}>
+              <Icon name="site" />
+              <span>{video.site ?? 'View Site'}</span>
+            </Link>
+          )}
+          <a href={prdbVideoUrl(String(video.prdbId))} rel="noreferrer" target="_blank">
+            <Icon name="external" />
+            <span>Open in prdb</span>
+          </a>
+        </MoreMenu>
+      </div>
 
       {problem && (
         <span className={styles.error} role="alert">
-          <span>{problem}</span>
-          <button
-            type="button"
-            disabled={preference.isPending || download.isPending}
-            onClick={() => downloadProblem ? download.mutate() : preference.mutate()}
-          >
-            Retry
-          </button>
+          {problem}{' '}
+          <button disabled={download.isPending} onClick={() => download.mutate()} type="button">Retry</button>
         </span>
       )}
-    </span>
+    </div>
   )
 }
 
-function MoreActions({
-  includeSite,
-  menuAbove,
-  video,
-  returnTo,
+/** Where a Video that cannot be downloaded from its card leads instead. */
+function destinationOf(video: VideoCard, releases: string): { label: string; to: string } {
+  if (video.activeDownloadId) return { label: 'View Download', to: `/downloads/${video.activeDownloadId}` }
+  if (video.heldQualities?.length) return { label: 'View Library', to: `/library/${video.prdbId}` }
+  if (video.availability === 'NoIdentifiedRelease') return { label: 'Find Release', to: releases }
+
+  // There are Releases, and none of them is one to start without looking.
+  return { label: 'Check Releases', to: releases }
+}
+
+function WantedButton({ video }: { video: VideoCard }) {
+  const wanted = usePreference(video.wanted, (desired) => setWanted(video.prdbId, desired))
+
+  return (
+    <>
+      <button
+        aria-busy={wanted.pending}
+        aria-pressed={video.wanted}
+        className={styles.wanted}
+        disabled={wanted.pending}
+        onClick={wanted.toggle}
+        type="button"
+      >
+        <Icon active={video.wanted} name="wanted" />
+        <span>Wanted</span>
+      </button>
+      <PreferenceProblem preference={wanted} />
+    </>
+  )
+}
+
+/** The overflow of a card, whichever card it is. Choosing something closes it. */
+export function MoreMenu({
+  title,
+  above = false,
+  children,
 }: {
-  includeSite: boolean
-  menuAbove: boolean
-  video: VideoCard
-  returnTo: string
+  title: string
+  above?: boolean
+  children: ReactNode
 }) {
   const [open, setOpen] = useState(false)
   const menuId = useId()
-  const container = useRef<HTMLSpanElement>(null)
+  const container = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (!open) return
 
     const closeOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !container.current?.contains(event.target)) {
-        setOpen(false)
-      }
+      if (event.target instanceof Node && !container.current?.contains(event.target)) setOpen(false)
     }
     document.addEventListener('pointerdown', closeOutside)
-    return () => {
-      document.removeEventListener('pointerdown', closeOutside)
-    }
+    return () => document.removeEventListener('pointerdown', closeOutside)
   }, [open])
 
   return (
-    <span
+    <div
       className={styles.more}
+      onBlur={(event) => {
+        if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+      }}
       onKeyDown={(event) => {
         if (open && event.key === 'Escape') {
           event.stopPropagation()
@@ -174,100 +172,31 @@ function MoreActions({
           trigger.current?.focus()
         }
       }}
-      onBlur={(event) => {
-        if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) {
-          setOpen(false)
-        }
-      }}
       ref={container}
     >
       <button
         aria-controls={open ? menuId : undefined}
         aria-expanded={open}
-        aria-haspopup="true"
-        aria-label={`More actions for ${video.title}`}
+        aria-label={`More actions for ${title}`}
         className={styles.iconButton}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => setOpen(!open)}
         ref={trigger}
         title="More actions"
         type="button"
       >
         <Icon name="more" />
       </button>
-
       {open && (
-        <span className={`${styles.menu} ${menuAbove ? styles.menuAbove : ''}`} id={menuId}>
-          <Link
-            to={videoReleasePath(video.prdbId, returnTo)}
-            onClick={() => setOpen(false)}
-          >
-            <Icon name="search" />
-            <span>{video.heldQualities?.length ? 'Find another Release' : 'View Releases'}</span>
-          </Link>
-          {includeSite && video.sitePrdbId && (
-            <Link to={`/sites/${video.sitePrdbId}`} onClick={() => setOpen(false)}>
-              <Icon name="site" />
-              <span>{video.site ?? 'View Site'}</span>
-            </Link>
-          )}
-          <a
-            href={prdbVideoUrl(String(video.prdbId))}
-            onClick={() => setOpen(false)}
-            rel="noreferrer"
-            target="_blank"
-          >
-            <Icon name="external" />
-            <span>Open in prdb</span>
-          </a>
-        </span>
+        <div
+          className={`${styles.menu} ${above ? styles.menuAbove : ''}`}
+          id={menuId}
+          onClick={(event) => {
+            if (event.target instanceof Element && event.target.closest('a, button')) setOpen(false)
+          }}
+        >
+          {children}
+        </div>
       )}
-    </span>
-  )
-}
-
-export type IconName = 'delete' | 'download' | 'external' | 'library' | 'more' | 'search' | 'site' | 'wanted'
-
-export function Icon({ name, active = false }: { name: IconName; active?: boolean }) {
-  const common = {
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeLinecap: 'round' as const,
-    strokeLinejoin: 'round' as const,
-    strokeWidth: 1.8,
-  }
-
-  return (
-    <svg aria-hidden="true" className={styles.icon} viewBox="0 0 24 24">
-      {name === 'search' && (
-        <path d="m20 20-4.3-4.3m2.3-5.2a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z" {...common} />
-      )}
-      {name === 'download' && (
-        <path d="M12 3v12m-4-4 4 4 4-4M4 20h16" {...common} />
-      )}
-      {name === 'delete' && (
-        <path d="M5 7h14M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v5m4-5v5" {...common} />
-      )}
-      {name === 'library' && (
-        <path d="M4 5h16v15H4V5Zm4 0v15m9-15v15M3 9h18" {...common} />
-      )}
-      {name === 'wanted' && (
-        <path
-          d="M12 20S4 15.6 4 9.5A4.5 4.5 0 0 1 12 6.7a4.5 4.5 0 0 1 8 2.8C20 15.6 12 20 12 20Z"
-          fill={active ? 'currentColor' : 'none'}
-          stroke="currentColor"
-          strokeLinejoin="round"
-          strokeWidth="1.8"
-        />
-      )}
-      {name === 'more' && (
-        <path d="M5 12h.01M12 12h.01M19 12h.01" stroke="currentColor" strokeLinecap="round" strokeWidth="3" />
-      )}
-      {name === 'external' && (
-        <path d="M14 4h6v6m0-6-9 9M18 13v6H5V6h6" {...common} />
-      )}
-      {name === 'site' && (
-        <path d="M4 20V8l8-4 8 4v12M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M10 20v-2h4v2" {...common} />
-      )}
-    </svg>
+    </div>
   )
 }

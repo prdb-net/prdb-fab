@@ -1,110 +1,112 @@
 .control {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 0.4rem;
   min-width: 0;
 }
 
 .actions {
-  align-items: stretch;
   display: flex;
-  gap: 0.4rem;
+  flex-wrap: wrap;
+  gap: 0.35rem;
   min-width: 0;
 }
 
 .primary,
+.wanted,
 .iconButton {
   align-items: center;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  background: var(--surface-raised);
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
   cursor: pointer;
   display: inline-flex;
+  font-size: 0.8rem;
   justify-content: center;
-  min-height: 2.35rem;
+  min-height: 2.25rem;
+  text-decoration: none;
 }
 
 .primary {
-  background: #182b3d;
-  border-color: #315574;
-  color: #b6d8f4;
-  flex: 1;
-  font-weight: 650;
-  gap: 0.45rem;
+  flex: 1 1 0;
+  font-weight: 600;
+  gap: 0.4rem;
   min-width: 0;
-  padding: 0.38rem 0.65rem;
-  text-decoration: none;
-  font: inherit;
+  padding: 0.35rem 0.5rem;
 }
 
-.iconButton {
-  background: var(--surface-raised);
-  color: var(--text-quiet);
-  flex: 0 0 2.35rem;
-  padding: 0;
-  width: 2.35rem;
+.primary span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.wantedButton {
+.wanted {
+  gap: 0.4rem;
+  padding: 0.35rem 0.75rem;
+}
+
+.wanted[aria-pressed='true'] {
   color: var(--accent);
 }
 
-.primary:hover,
-.primary:focus-visible {
-  background: #20384f;
-  border-color: #4d83ae;
-  color: #d2e8f8;
+.iconButton {
+  color: var(--text-quiet);
+  flex: none;
+  padding: 0;
+  width: 2.25rem;
 }
 
+.primary:hover,
+.wanted:hover,
 .iconButton:hover,
-.iconButton:focus-visible {
-  background: #242933;
-  border-color: #4b5361;
+.iconButton[aria-expanded='true'] {
+  background: var(--surface-soft);
   color: var(--text);
 }
 
-.primary:focus-visible,
-.iconButton:focus-visible,
-.menu a:focus-visible,
-.menu button:focus-visible,
-.error button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+.download {
+  background: var(--accent);
+  color: var(--surface);
 }
 
-.iconButton:disabled {
-  cursor: default;
-  opacity: 0.5;
+.download:hover {
+  background: var(--accent-bright);
+  color: var(--surface);
 }
 
-.primary:disabled {
+.primary:disabled,
+.wanted:disabled {
   cursor: progress;
-  opacity: 0.72;
-}
-
-.icon {
-  display: block;
-  flex: 0 0 auto;
-  height: 1.05rem;
-  width: 1.05rem;
+  opacity: 0.7;
 }
 
 .more {
-  display: inline-flex;
   position: relative;
 }
 
+/* A card near the left edge of a narrow window opens its menu to the right.
+   Which card that is only the grid knows, so the grid sets these two. */
 .menu {
-  background: #20242b;
-  border: 1px solid #3a414d;
+  background: var(--surface-soft);
+  border: 1px solid var(--line-strong);
   border-radius: calc(var(--radius) + 2px);
-  box-shadow: 0 0.7rem 1.7rem rgba(0, 0, 0, 0.42);
-  display: block;
+  box-shadow: 0 0.7rem 1.7rem var(--shadow);
+  left: var(--menu-left, auto);
+  max-width: 16rem;
   min-width: 11.5rem;
   padding: 0.3rem;
   position: absolute;
-  right: 0;
+  right: var(--menu-right, 0);
   top: calc(100% + 0.4rem);
   z-index: 10;
+}
+
+.menuAbove {
+  bottom: calc(100% + 0.5rem);
+  top: auto;
 }
 
 .menu a,
@@ -112,13 +114,13 @@
   align-items: center;
   background: transparent;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: 8px;
   color: var(--text);
   cursor: pointer;
   display: flex;
-  font: inherit;
+  font-size: 0.85rem;
   gap: 0.6rem;
-  min-height: 2.45rem;
+  min-height: 2.6rem;
   padding: 0.45rem 0.6rem;
   text-align: left;
   text-decoration: none;
@@ -126,9 +128,14 @@
   width: 100%;
 }
 
+.menu span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .menu a:hover,
-.menu button:hover {
-  background: #2a3039;
+.menu button:hover:not(:disabled) {
+  background: var(--accent-soft);
 }
 
 .menu button:disabled {
@@ -137,24 +144,25 @@
 }
 
 .menu .dangerAction {
-  color: #f1a29c;
+  color: var(--bad-text);
 }
 
 .menu .dangerAction:hover:not(:disabled) {
-  background: #402321;
+  background: var(--bad-surface);
 }
 
 .error {
   color: var(--bad);
-  display: flex;
-  flex-direction: column;
   font-size: 0.78rem;
-  gap: 0.25rem;
+}
+
+/* Under the title and the menu, where the card has no row of actions. */
+.ownRow {
+  flex-basis: 100%;
 }
 
 .error button {
-  align-self: flex-start;
-  background: transparent;
+  background: none;
   border: 0;
   color: var(--accent);
   cursor: pointer;
@@ -162,20 +170,19 @@
   text-decoration: underline;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 37.5rem) {
   .primary,
+  .wanted,
   .iconButton {
+    min-height: 2.6rem;
+  }
+
+  .primary {
+    padding-inline: 0.3rem;
+  }
+
+  .menu a,
+  .menu button {
     min-height: 2.75rem;
   }
-
-  .iconButton {
-    flex-basis: 2.75rem;
-    width: 2.75rem;
-  }
 }
-
-.primary { background: var(--accent-soft); border-color: transparent; color: #c6e2ff; }
-.iconButton { border-color: transparent; background: var(--surface-raised); }
-.primary:hover, .primary:focus-visible { background: #2b4866; border-color: transparent; }
-
-.menuAbove { top: auto; bottom: calc(100% + .5rem); }

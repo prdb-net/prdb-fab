@@ -236,7 +236,7 @@
   }
 
   .grip {
-    background: #454d5a;
+    background: var(--line-strong);
     border-radius: 999px;
     height: 4px;
     width: 2.5rem;

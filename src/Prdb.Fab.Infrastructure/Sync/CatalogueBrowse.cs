@@ -7,6 +7,7 @@ using Prdb.Fab.Core.ReleaseDiscovery;
 using Prdb.Fab.Core.Sync;
 using Prdb.Fab.Infrastructure.Acquisition;
 using Prdb.Fab.Infrastructure.Persistence;
+using Prdb.Fab.Infrastructure.ReleaseDiscovery;
 
 namespace Prdb.Fab.Infrastructure.Sync;
 
@@ -33,7 +34,8 @@ public sealed class CatalogueBrowse(
     FabDbContext context,
     FeedCursors cursors,
     UserPreviews userPreviews,
-    ReleaseRankings rankings)
+    ReleaseRankings rankings,
+    TimeProvider time)
 {
     /// <summary>
     /// How many videos a page of a grid holds.
@@ -81,10 +83,7 @@ public sealed class CatalogueBrowse(
             .SingleAsync(cancellationToken);
         var newCount = observed.WhatsNewObservedAt is null
             ? total
-            : await context.CatalogueVideos.CountAsync(row =>
-                row.CreatedAtUtc > observed.WhatsNewObservedAt
-                || (row.CreatedAtUtc == observed.WhatsNewObservedAt
-                    && row.Id > observed.WhatsNewObservedVideoId), cancellationToken);
+            : await NewSinceAsync(observed.WhatsNewObservedAt.Value, observed.WhatsNewObservedVideoId, cancellationToken);
         var checkpoint = page == 1
             ? videos.FirstOrDefault()
             : null;
@@ -103,6 +102,44 @@ public sealed class CatalogueBrowse(
                     .Select(row => (DateTimeOffset?)row.CreatedAtUtc)
                     .SingleAsync(cancellationToken));
     }
+
+    /// <summary>
+    /// How much the catalogue gained since What's New was last read whole, for
+    /// the views of it that are filtered or ordered differently.
+    /// </summary>
+    /// <remarks>
+    /// Those views leave Videos out, so reading one is not having seen what is
+    /// new and must not move the checkpoint. They say the number and lead to
+    /// the view that does. An installation that never opened that view has no
+    /// checkpoint to count from: it is told so, along with the newest Video, so
+    /// that counting can start from here rather than report the whole
+    /// catalogue as news.
+    /// </remarks>
+    public async Task<WhatsNewArrivals> WhatsNewArrivalsAsync(CancellationToken cancellationToken)
+    {
+        var observed = await context.Installation
+            .Select(row => new { row.WhatsNewObservedAt, row.WhatsNewObservedVideoId })
+            .SingleAsync(cancellationToken);
+        if (observed.WhatsNewObservedAt is not null)
+        {
+            return new(
+                await NewSinceAsync(observed.WhatsNewObservedAt.Value, observed.WhatsNewObservedVideoId, cancellationToken),
+                Started: true);
+        }
+
+        var newest = await context.CatalogueVideos
+            .OrderByDescending(row => row.CreatedAtUtc)
+            .ThenByDescending(row => row.Id)
+            .Select(row => new { row.Id, row.CreatedAtUtc })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return new(0, Started: false, newest?.Id, newest?.CreatedAtUtc);
+    }
+
+    private Task<int> NewSinceAsync(DateTimeOffset at, long? videoId, CancellationToken cancellationToken) =>
+        context.CatalogueVideos.CountAsync(
+            row => row.CreatedAtUtc > at || (row.CreatedAtUtc == at && row.Id > videoId),
+            cancellationToken);
 
     public async Task ObserveWhatsNewAsync(
         long videoId,
@@ -146,18 +183,30 @@ public sealed class CatalogueBrowse(
     /// under the repair pass and the artwork routine.
     /// </para>
     /// </remarks>
-    public async Task<WantedList> WantedAsync(int page, CancellationToken cancellationToken)
+    public async Task<WantedList> WantedAsync(
+        int page,
+        CancellationToken cancellationToken,
+        string? search = null,
+        CatalogueVideoFilter filter = CatalogueVideoFilter.All,
+        WantedVideoSort sort = WantedVideoSort.WantedDescending)
     {
         var wanted = Paging.Wanted(page);
 
-        var total = await context.WantedVideos.CountAsync(cancellationToken);
+        var rows = context.WantedVideos.AsNoTracking();
+        if (filter != CatalogueVideoFilter.All)
+        {
+            var chosen = await FilteredAsync(context.CatalogueVideos.AsNoTracking(), filter, cancellationToken);
+            rows = rows.Where(row => chosen.Any(video => video.Id == row.VideoId));
+        }
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            rows = rows.Where(row => EF.Functions.Like(
+                row.Video!.Title, SearchPattern.Containing(search), SearchPattern.Escape));
+        }
 
-        var videos = await context.WantedVideos
-            // Newest wanting first, which is prdb's own stamp rather than when a
-            // feed read it — so a list restored onto a second installation comes
-            // back in the order the user built it.
-            .OrderByDescending(row => row.SinceAt)
-            .ThenByDescending(row => row.VideoId)
+        var total = await rows.CountAsync(cancellationToken);
+
+        var videos = await Ordered(rows, sort)
             .Skip(Paging.Skip(wanted, APage))
             .Take(APage)
             .Select(row => new VideoCard(
@@ -197,17 +246,33 @@ public sealed class CatalogueBrowse(
                 || context.CatalogueVideoActors.Any(credit => credit.VideoId == video.Id
                     && context.FavouriteActors.Any(favourite => favourite.ActorId == credit.ActorId)));
         }
+        query = await FilteredAsync(query, filter, cancellationToken);
+
+        return await VideosAsync(query, search, page, sort, cancellationToken);
+    }
+
+    /// <summary>
+    /// One population of Videos, chosen the way the card describes it: what a
+    /// filter returns has to carry the state the filter is named after.
+    /// </summary>
+    private async Task<IQueryable<CatalogueVideoRow>> FilteredAsync(
+        IQueryable<CatalogueVideoRow> query,
+        CatalogueVideoFilter filter,
+        CancellationToken cancellationToken)
+    {
         var readyVideoIds = filter is CatalogueVideoFilter.DownloadReady or CatalogueVideoFilter.NeedsSearch
             ? ReadyVideoIds(await context.Installation
                 .Select(row => row.RetryBudget)
                 .SingleAsync(cancellationToken))
             : null;
 
-        query = filter switch
+        return filter switch
         {
             CatalogueVideoFilter.All => query,
             CatalogueVideoFilter.Available => Available(query),
-            CatalogueVideoFilter.DownloadReady => query.Where(row => readyVideoIds!.Contains(row.Id)),
+            // A held or downloading Video may well have a usable Release left,
+            // and its card offers no Download for it.
+            CatalogueVideoFilter.DownloadReady => Available(query).Where(row => readyVideoIds!.Contains(row.Id)),
             CatalogueVideoFilter.NeedsSearch => Available(query).Where(row => !readyVideoIds!.Contains(row.Id)),
             CatalogueVideoFilter.Wanted => query.Where(row =>
                 context.WantedVideos.Any(wanted => wanted.VideoId == row.Id)),
@@ -218,8 +283,6 @@ public sealed class CatalogueBrowse(
                     download.VideoId == row.PrdbId && download.State == DownloadState.Outstanding)),
             _ => throw new ArgumentOutOfRangeException(nameof(filter), filter, null),
         };
-
-        return await VideosAsync(query, search, page, sort, cancellationToken);
     }
 
     /// <summary>Sites kept by the catalogue, the largest first, and searched locally.</summary>
@@ -624,21 +687,31 @@ public sealed class CatalogueBrowse(
             total);
     }
 
+    /// <summary>
+    /// Neither held nor on the way. Completed counts as on the way: its card
+    /// says Processing until Filing has collected it.
+    /// </summary>
     private IQueryable<CatalogueVideoRow> Available(IQueryable<CatalogueVideoRow> query) =>
         query.Where(row =>
             !context.VideoFiles.Any(file => file.LibraryEntryVideoId == row.PrdbId)
             && !context.Downloads.Any(download =>
-                download.VideoId == row.PrdbId && download.State == DownloadState.Outstanding));
+                download.VideoId == row.PrdbId
+                && (download.State == DownloadState.Outstanding || download.State == DownloadState.Completed)));
 
     /// <summary>
     /// The SQL-sized counterpart of <see cref="ReleaseRankings.ReadyVideosAsync"/>.
     /// It identifies the population before paging; the ranking still computes
-    /// each returned card's definitive state.
+    /// each returned card's definitive state. Both read only Releases whose
+    /// Identification still has current authority, because a page chosen from
+    /// lapsed answers fills with cards that say they are not ready.
     /// </summary>
-    private IQueryable<long> ReadyVideoIds(int retryBudget) =>
-        context.CatalogueVideos
+    private IQueryable<long> ReadyVideoIds(int retryBudget)
+    {
+        var releases = ReleaseIdentificationWork.WithCurrentAuthority(context, time.GetUtcNow());
+
+        return context.CatalogueVideos
             .Where(video => context.Downloads.Count(download => download.VideoId == video.PrdbId) < retryBudget)
-            .Where(video => context.Releases.Any(release =>
+            .Where(video => releases.Any(release =>
                 release.VideoId == video.Id
                 && release.IdentificationState == IdentificationState.Matched
                 && (release.Confidence == IdentificationConfidence.Exact
@@ -651,6 +724,41 @@ public sealed class CatalogueBrowse(
                     && download.IndexerId == release.IndexerId
                     && download.DerivedReleaseId == release.DerivedReleaseId)))
             .Select(video => video.Id);
+    }
+
+    /// <summary>
+    /// The orders of the Wanted list. When it was wanted is prdb's own stamp
+    /// rather than when a feed read it, so a list restored onto a second
+    /// installation comes back in the order the user built it. The others are
+    /// <see cref="Ordered(IQueryable{CatalogueVideoRow}, string?, CatalogueVideoSort)"/>'s
+    /// and read the same columns for the same reasons.
+    /// </summary>
+    private static IOrderedQueryable<WantedVideoRow> Ordered(
+        IQueryable<WantedVideoRow> query,
+        WantedVideoSort sort) => sort switch
+        {
+            WantedVideoSort.WantedDescending => query
+                .OrderByDescending(row => row.SinceAt)
+                .ThenByDescending(row => row.VideoId),
+            WantedVideoSort.WantedAscending => query
+                .OrderBy(row => row.SinceAt)
+                .ThenBy(row => row.VideoId),
+            WantedVideoSort.ReleaseDateDescending => query
+                .OrderByDescending(row => row.Video!.ReleaseDate.HasValue)
+                .ThenByDescending(row => row.Video!.ReleaseDate)
+                .ThenByDescending(row => row.VideoId),
+            WantedVideoSort.ReleaseDateAscending => query
+                .OrderByDescending(row => row.Video!.ReleaseDate.HasValue)
+                .ThenBy(row => row.Video!.ReleaseDate)
+                .ThenBy(row => row.VideoId),
+            WantedVideoSort.TitleAscending => query
+                .OrderBy(row => row.Video!.NormalisedTitle)
+                .ThenBy(row => row.VideoId),
+            WantedVideoSort.TitleDescending => query
+                .OrderByDescending(row => row.Video!.NormalisedTitle)
+                .ThenByDescending(row => row.VideoId),
+            _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, null),
+        };
 
     /// <summary>
     /// The orders a Catalogue grid comes back in. Each one tiebreaks, because
@@ -774,7 +882,7 @@ public sealed class CatalogueBrowse(
         var wantedSet = wanted.ToHashSet();
         var matchedSet = matched.ToHashSet();
         var states = await context.CatalogueVideos.Where(v => ids.Contains(v.PrdbId))
-            .Select(v => new { v.PrdbId, v.Available, v.MergedIntoId }).ToDictionaryAsync(v => v.PrdbId, cancellationToken);
+            .Select(v => new { v.PrdbId, v.Available, v.MergedIntoId, v.DurationMs }).ToDictionaryAsync(v => v.PrdbId, cancellationToken);
 
         var ignoredSites = await context.IgnoredSites.Where(s => s.Ignored)
             .Select(s => s.SitePrdbId).ToHashSetAsync(cancellationToken);
@@ -796,6 +904,7 @@ public sealed class CatalogueBrowse(
             SiteIgnored = video.SitePrdbId is { } siteId && ignoredSites.Contains(siteId),
             ActiveDownloadId = activeDownloads.GetValueOrDefault(video.PrdbId)?.Id,
             ActiveDownloadState = activeDownloads.GetValueOrDefault(video.PrdbId)?.State,
+            DurationMs = state?.DurationMs,
         })];
     }
 }
@@ -824,6 +933,15 @@ public sealed class CatalogueBrowse(
 /// more submission. Computed by the acquisition ranking rather than inferred
 /// from the presence of a cached Release.
 /// </param>
+/// <param name="WantedSyncFailure">
+/// Why the last attempt to tell prdb about this Video did not succeed. On its
+/// own it does not say the write is stuck: while <c>WantedSyncPending</c> is
+/// true the attempt is repeated without anybody doing anything.
+/// </param>
+/// <param name="DurationMs">
+/// ADR 0031's Consensus Runtime, or null while prdb has none. It is about the
+/// Video and not about any file, held or offered.
+/// </param>
 public sealed record VideoCard(
     long Id,
     Guid PrdbId,
@@ -841,7 +959,8 @@ public sealed record VideoCard(
     Guid? ActiveDownloadId = null,
     DownloadState? ActiveDownloadState = null,
     bool SiteIgnored = false,
-    string? CatalogueNotice = null);
+    string? CatalogueNotice = null,
+    long? DurationMs = null);
 
 public enum VideoAvailability
 {
@@ -873,6 +992,17 @@ public enum CatalogueVideoSort
     TitleDescending,
 }
 
+/// <summary>The stable orders a person can choose for the Wanted list.</summary>
+public enum WantedVideoSort
+{
+    WantedDescending,
+    WantedAscending,
+    ReleaseDateDescending,
+    ReleaseDateAscending,
+    TitleAscending,
+    TitleDescending,
+}
+
 /// <summary>One page of a grid, and where in the whole it sits.</summary>
 public sealed record VideoPage(IReadOnlyList<VideoCard> Videos, int Page, int PageSize, int Total);
 
@@ -884,6 +1014,15 @@ public sealed record WhatsNewPage(
     int NewCount,
     long? CheckpointVideoId,
     DateTimeOffset? CheckpointCreatedAt);
+
+/// <summary>What arrived since What's New was last read whole.</summary>
+/// <param name="Started">Whether there is a checkpoint to count from at all.</param>
+/// <param name="NewestVideoId">Where counting may start, only while it has not.</param>
+public sealed record WhatsNewArrivals(
+    int NewCount,
+    bool Started,
+    long? NewestVideoId = null,
+    DateTimeOffset? NewestCreatedAt = null);
 
 /// <summary>
 /// One page of the wanted list, and the two facts about the sync that decide

@@ -12,3 +12,31 @@ updates:
       github-actions:
         patterns:
           - "*"
+
+  # A published advisory is a failed build here, because warnings are errors, so
+  # an update that is already waiting is worth more than one found that way.
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    groups:
+      nuget:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: npm
+    directory: /src/Prdb.Fab.Frontend
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    groups:
+      npm:
+        update-types:
+          - minor
+          - patch

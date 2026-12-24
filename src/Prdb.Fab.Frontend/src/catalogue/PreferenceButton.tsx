@@ -1,70 +1,69 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-
 import type { AccountPreferenceVerdict } from '../api/client.ts'
+import { Icon } from '../ui/Icon.tsx'
 import styles from './PreferenceButton.module.css'
+import { usePreference, type Preference } from './toggle.ts'
 
+/** Favourite, in words, on the page of the Site or Actor it is about. */
 export function PreferenceButton({
   active,
-  activeLabel,
-  inactiveLabel,
-  iconOnly = false,
   write,
 }: {
   active: boolean
-  activeLabel: string
-  inactiveLabel: string
-  iconOnly?: boolean
   write: (desired: boolean) => Promise<AccountPreferenceVerdict>
 }) {
-  const cache = useQueryClient()
-  const mutation = useMutation({
-    mutationFn: () => write(!active),
-    onSuccess: async (verdict) => {
-      if (verdict.outcome === 'Updated') {
-        await cache.invalidateQueries({ queryKey: ['catalogue'] })
-      }
-    },
-  })
-  const verdict = mutation.data
-  const problem = mutation.error?.message
-    ?? (verdict && verdict.outcome !== 'Updated' ? verdict.detail : null)
+  const preference = usePreference(active, write)
 
   return (
     <span className={styles.control}>
       <button
-        aria-label={active ? activeLabel : inactiveLabel}
-        aria-busy={mutation.isPending}
+        aria-busy={preference.pending}
         aria-pressed={active}
-        className={iconOnly ? styles.iconButton : styles.textButton}
-        disabled={mutation.isPending}
-        onClick={() => mutation.mutate()}
-        title={active ? activeLabel : inactiveLabel}
+        className={styles.textButton}
+        disabled={preference.pending}
+        onClick={preference.toggle}
         type="button"
       >
-        {iconOnly ? <FavouriteIcon active={active} /> : mutation.isPending ? 'Saving…' : active ? activeLabel : inactiveLabel}
+        <Icon active={active} name="favourite" />
+        {preference.pending ? 'Saving…' : active ? 'Unfavourite' : 'Favourite'}
       </button>
-      {problem && (
-        <span className={styles.error} role="alert">
-          {problem}{' '}
-          <button type="button" disabled={mutation.isPending} onClick={() => mutation.mutate()}>
-            Retry
-          </button>
-        </span>
-      )}
+      <PreferenceProblem preference={preference} />
     </span>
   )
 }
 
-function FavouriteIcon({ active }: { active: boolean }) {
+/** The same yes-or-no as a mark on a card's picture. */
+export function PreferenceMark({
+  icon,
+  label,
+  preference,
+}: {
+  icon: 'favourite' | 'wanted'
+  label: string
+  preference: Preference
+}) {
   return (
-    <svg aria-hidden="true" className={styles.icon} viewBox="0 0 24 24">
-      <path
-        d="M12 20S4 15.6 4 9.5A4.5 4.5 0 0 1 12 6.7a4.5 4.5 0 0 1 8 2.8C20 15.6 12 20 12 20Z"
-        fill={active ? 'currentColor' : 'none'}
-        stroke="currentColor"
-        strokeLinejoin="round"
-        strokeWidth="1.8"
-      />
-    </svg>
+    <button
+      aria-busy={preference.pending}
+      aria-label={label}
+      aria-pressed={preference.active}
+      className={styles.mark}
+      disabled={preference.pending}
+      onClick={preference.toggle}
+      title={label}
+      type="button"
+    >
+      <Icon active={preference.active} name={icon} />
+    </button>
+  )
+}
+
+export function PreferenceProblem({ preference }: { preference: Preference }) {
+  if (!preference.problem) return null
+
+  return (
+    <span className={styles.problem} role="alert">
+      {preference.problem}{' '}
+      <button disabled={preference.pending} onClick={preference.toggle} type="button">Retry</button>
+    </span>
   )
 }

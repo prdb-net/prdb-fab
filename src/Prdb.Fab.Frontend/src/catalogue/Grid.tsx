@@ -1,169 +1,177 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
-import type { LibraryPage, VideoCard } from '../api/client.ts'
-import styles from './Grid.module.css'
+import { setWanted, type LibraryPage, type VideoCard } from '../api/client.ts'
 import { relativeDate } from '../ui/relativeDate.ts'
+import { CardActions } from './CardActions.tsx'
+import styles from './Grid.module.css'
+import { PreferenceMark, PreferenceProblem } from './PreferenceButton.tsx'
+import { usePreference } from './toggle.ts'
 
 type LibraryCard = LibraryPage['entries'][number]
 
 /**
  * The grid, written once and used by every browse surface.
  *
- * ADR 0012 makes five surfaces artwork grids and says the differences between
- * them are the source and the actions, never the card. So the card is fixed
- * here and what may go under it is the caller's — which is the seam that keeps
- * *find this on the indexers* from having to be invented before the slice that
- * owns it, and keeps the wanted list's way out to prdb off every other surface.
+ * ADR 0012 makes the browse surfaces artwork grids that differ in their source
+ * and never in the card, and ADR 0068 settles what the card says and does. So
+ * a surface hands over Videos and where to come back to, and nothing else about
+ * a card is its to choose.
  */
 export function Grid({
   videos,
-  action,
+  returnTo,
+  includeSite = false,
   onOpen,
-  compact = false,
 }: {
-  compact?: boolean
   videos: readonly VideoCard[]
-  /** What this surface offers on a card, if anything. */
-  action?: (video: VideoCard) => ReactNode
+  returnTo: string
+  /** Whether the way to the Video's Site is worth offering, which on the Site's own page it is not. */
+  includeSite?: boolean
   /**
-   * What a click on the card itself does, if anything. ADR 0060 makes that a
-   * Preview over this grid, which is why it is a callback rather than a
-   * destination: nothing is navigated to, and the list stays where it was.
+   * What a click on the card does. ADR 0060 makes that a Preview over this
+   * grid, which is why it is a callback rather than a destination: nothing is
+   * navigated to, and the list stays where it was.
    */
-  onOpen?: (video: VideoCard) => void
+  onOpen: (video: VideoCard) => void
 }) {
   return (
-    <ul className={`${styles.grid} ${compact ? styles.compact : ''}`}>
+    <CardGrid>
       {videos.map((video) => (
-        <Card key={video.id} video={video} action={action} onOpen={onOpen} compact={compact} />
+        <CatalogueCard includeSite={includeSite} key={video.id} onOpen={onOpen} returnTo={returnTo} video={video} />
       ))}
-    </ul>
+    </CardGrid>
   )
 }
 
-/** The held-only sibling of the Catalogue grids, using the same card grammar. */
+/** The held-only sibling of the Catalogue grids, using the same card. */
 export function LibraryGrid({
   entries,
-  action,
+  menu,
 }: {
   entries: readonly LibraryCard[]
-  action?: (entry: LibraryCard) => ReactNode
+  menu: (entry: LibraryCard) => ReactNode
 }) {
   return (
-    <ul className={`${styles.grid} ${styles.compact}`}>
-      {entries.map((entry) => <HeldCard action={action?.(entry)} entry={entry} key={entry.id} />)}
-    </ul>
+    <CardGrid>
+      {entries.map((entry) => (
+        <Card
+          artwork={<Artwork fallbackLabel={entry.site ?? undefined} title={entry.title} videoId={entry.artworkId} />}
+          key={entry.id}
+          menu={menu(entry)}
+          meta={<SiteAndDate releaseDate={entry.releaseDate} site={entry.site} />}
+          note={entry.catalogueNotice}
+          runtime={describeRuntime(entry.runtimeSeconds)}
+          /* Everything here is in the Library, so the card says what is held. */
+          status={<span className={styles.held} title={entry.qualities.join(', ')}>{shortQualities(entry.qualities)}</span>}
+          title={entry.title}
+          to={`/library/${entry.id}`}
+        />
+      ))}
+    </CardGrid>
   )
 }
 
-function Card({
-  compact,
-  video,
-  action,
-  onOpen,
-}: {
-  compact?: boolean
-  video: VideoCard
-  action?: (video: VideoCard) => ReactNode
-  onOpen?: (video: VideoCard) => void
-}) {
-  const held = video.heldQualities?.length
-    ? video.heldQualities.join(', ')
-    : null
-
-  const badge = video.activeDownloadId ? (
-    <span className={styles.downloading}>
-      {video.activeDownloadState === 'Completed' ? 'Processing' : 'Downloading'}
-    </span>
-  ) : held ? (
-    <span className={styles.held}>In Library · {held}</span>
-  ) : video.downloadReady ? (
-    <span className={styles.ready} role="img" aria-label="Ready to download" title="Ready to download">
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-        <path d="m6 12 4 4 8-8" />
-      </svg>
-    </span>
-  ) : null
-
-  return <GridCard
-    artworkId={video.id}
-    title={video.title}
-    artworkLabel={video.site ?? undefined}
-    detail={compact ? <>
-      {video.site}
-      {video.site && video.releaseDate && ' · '}
-      {video.releaseDate && (
-        <time dateTime={video.releaseDate} title={`Released ${video.releaseDate}`}>
-          {relativeDate(video.releaseDate)}
-        </time>
-      )}
-    </> : describe(video)}
-    status={statusOf(video).join(' · ')}
-    badge={badge}
-    action={action?.(video)}
-    onOpen={onOpen && (() => onOpen(video))}
-    prdbId={video.prdbId}
-  />
+/** The columns. Pictures of people are upright, so more of them fit in a row. */
+export function CardGrid({ portraits = false, children }: { portraits?: boolean; children: ReactNode }) {
+  return <ul className={`${styles.grid} ${portraits ? styles.portraits : ''}`}>{children}</ul>
 }
 
-function HeldCard({ entry, action }: { entry: LibraryCard; action?: ReactNode }) {
-  const qualities = compactQualities(entry.qualities)
-  return <GridCard
-    artworkId={entry.artworkId}
-    title={entry.title}
-    artworkLabel={entry.site ?? undefined}
-    detail={<>{entry.site}{entry.site && entry.releaseDate && ' · '}{entry.releaseDate && <time dateTime={entry.releaseDate} title={`Released ${entry.releaseDate}`}>{relativeDate(entry.releaseDate)}</time>}</>}
-    status={[describeCopies(entry.qualities), describeRuntime(entry.runtimeSeconds), entry.catalogueNotice].filter(Boolean).join(' · ')}
-    badge={qualities.length > 0 && <span className={styles.held}>In Library · {qualities.join(', ')}</span>}
-    to={`/library/${entry.id}`}
-    action={action}
-  />
+/** The shape of a page of cards, while its first answer is being read. */
+export function CardGridLoading({ portraits = false }: { portraits?: boolean }) {
+  return (
+    <div aria-hidden="true">
+      <CardGrid portraits={portraits}>
+        {Array.from({ length: 12 }, (_, index) => (
+          <li className={styles.card} key={index}>
+            <span className={styles.frame} />
+            <span className={styles.lineLoading} />
+            <span className={styles.lineLoading} />
+          </li>
+        ))}
+      </CardGrid>
+    </div>
+  )
+}
+
+function CatalogueCard({
+  video,
+  returnTo,
+  includeSite,
+  onOpen,
+}: {
+  video: VideoCard
+  returnTo: string
+  includeSite: boolean
+  onOpen: (video: VideoCard) => void
+}) {
+  const wanted = usePreference(video.wanted, (desired) => setWanted(video.prdbId, desired))
+
+  return (
+    <Card
+      actions={<CardActions includeSite={includeSite} returnTo={returnTo} video={video} />}
+      artwork={<Artwork fallbackLabel={video.site ?? undefined} title={video.title} videoId={video.id} />}
+      mark={<PreferenceMark icon="wanted" label={video.wanted ? 'Remove from Wanted' : 'Mark Wanted'} preference={wanted} />}
+      meta={<SiteAndDate releaseDate={video.releaseDate} site={video.site} />}
+      note={noteOf(video)}
+      onOpen={() => onOpen(video)}
+      prdbId={video.prdbId}
+      problem={<PreferenceProblem preference={wanted} />}
+      runtime={describeRuntime(video.durationMs == null ? null : Number(video.durationMs) / 1000)}
+      status={statusOf(video)}
+      title={video.title}
+    />
+  )
 }
 
 /**
- * The card, and the three things a caller may put on it: a destination, a way
- * to open it in place, or neither.
+ * One card: a picture with at most three things on it, a title, one line, and
+ * what can be done.
  *
- * A Library Entry has a page of its own about the files it holds, so it takes
- * the destination. A Catalogue Video takes the Preview (ADR 0060). Nothing
- * takes both — two answers to one click is worse than none.
+ * It has a destination or a way to open in place, never both — two answers to
+ * one click is worse than none. A Library Entry, a Site and an Actor have a
+ * page of their own; a Catalogue Video takes the Preview (ADR 0060).
  */
-function GridCard({
-  artworkId,
-  artworkLabel,
+export function Card({
+  artwork,
   title,
-  detail,
+  meta,
+  note,
   status,
-  badge,
-  action,
+  runtime,
+  mark,
+  problem,
+  menu,
+  actions,
   to,
   onOpen,
   prdbId,
 }: {
-  artworkId: VideoCard['id']
-  artworkLabel?: string
+  artwork: ReactNode
   title: string
-  detail: ReactNode
-  status: string
-  badge: ReactNode
-  action?: ReactNode
+  meta: ReactNode
+  /** Something about this one that a person may have to act on. */
+  note?: ReactNode
+  status?: ReactNode
+  runtime?: string | null
+  /** The yes-or-no kept in the prdb account, on the picture. */
+  mark?: ReactNode
+  /** Why that was refused, which does not fit on the picture. */
+  problem?: ReactNode
+  /** Beside the title, for a card with no row of actions. */
+  menu?: ReactNode
+  actions?: ReactNode
   to?: string
   onOpen?: () => void
   /** Named on the opener so the Preview can scroll the grid to this card. */
   prdbId?: string
 }) {
-  const artwork = <span className={styles.artwork}>
-    <Artwork videoId={artworkId} title={title} fallbackLabel={artworkLabel} />
-    {badge}
-  </span>
-
   return (
     <li className={styles.card}>
-      {to
-        ? <Link className={styles.artworkLink} to={to}>{artwork}</Link>
-        : onOpen
-          ? <button
+      <div className={styles.visual}>
+        {to
+          ? <Link aria-hidden="true" className={styles.opener} tabIndex={-1} to={to}>{artwork}</Link>
+          : <button
               aria-label={`Preview ${title}`}
               className={styles.opener}
               data-video={prdbId}
@@ -171,23 +179,44 @@ function GridCard({
               type="button"
             >
               {artwork}
-            </button>
-          : artwork}
-      {to
-        ? <Link className={`${styles.title} ${styles.titleLink}`} to={to}>{title}</Link>
-        : onOpen
-          ? <button
-              className={`${styles.title} ${styles.titleButton}`}
-              onClick={onOpen}
-              type="button"
-            >
-              {title}
-            </button>
-          : <span className={styles.title}>{title}</span>}
-      <span className={styles.detail}>{detail}</span>
-      {status && <span className={styles.status}>{status}</span>}
-      {action && <div className={styles.cardActions}>{action}</div>}
+            </button>}
+        {mark}
+        {(status || runtime) && (
+          <div className={styles.facts}>
+            {status}
+            {runtime && <span className={styles.runtime}>{runtime}</span>}
+          </div>
+        )}
+      </div>
+      <div className={styles.text}>
+        <div className={styles.words}>
+          {to
+            ? <Link className={styles.title} title={title} to={to}>{title}</Link>
+            : <button className={styles.title} onClick={onOpen} tabIndex={-1} title={title} type="button">{title}</button>}
+          <div className={styles.meta}>{meta}</div>
+          {note && <div className={styles.note}>{note}</div>}
+          {problem}
+        </div>
+        {menu}
+      </div>
+      {actions && <div className={styles.cardActions}>{actions}</div>}
     </li>
+  )
+}
+
+/**
+ * The Site and the release date, in one line and in that order: the Site is
+ * what a person recognises, and the date is what tells two releases of one
+ * scene apart — so it is the Site that gives way when both do not fit.
+ */
+function SiteAndDate({ site, releaseDate }: { site: string | null; releaseDate: string | null }) {
+  return (
+    <>
+      {site && <span className={styles.site} title={site}>{site}</span>}
+      {releaseDate && (
+        <time dateTime={releaseDate} title={`Released ${releaseDate}`}>{relativeDate(releaseDate)}</time>
+      )}
+    </>
   )
 }
 
@@ -306,56 +335,73 @@ function ArtworkResource({
   return (
     <span className={frameClassName} ref={frame}>
       {absent ? (
-        <span className={`${absentClassName} ${styles.fallback}`} role="img" aria-label={`No artwork available for ${title}`}>
-          <span className={styles.monogram} aria-hidden="true">{(fallbackLabel ?? title).trim().slice(0, 2).toUpperCase()}</span>
-          {title && <span className={styles.fallbackName}>{fallbackLabel ?? 'Artwork unavailable'}</span>}
-          {fallbackLabel && <span className={styles.fallbackCaption}>No artwork available</span>}
-        </span>
+        <ArtworkFallback className={absentClassName} label={fallbackLabel} title={title} />
       ) : source ? (
         <img
-          className={imageClassName}
+          className={`${imageClassName} ${styles.arriving}`}
           src={source}
           alt={title}
           onError={() => setAbsent(true)}
         />
-      ) : <span className={styles.artworkLoading} aria-label="Loading artwork"><span /></span>}
+      ) : null /* The empty box is the placeholder: a page of spinners is a page of movement. */}
+    </span>
+  )
+}
+
+/** What stands in for a picture there is none of. */
+export function ArtworkFallback({ title, label, className = styles.absent }: { title: string; label?: string; className?: string }) {
+  return (
+    <span aria-label={`No artwork available for ${title}`} className={`${className} ${styles.fallback}`} role="img">
+      <span aria-hidden="true" className={styles.monogram}>{(label ?? title).trim().slice(0, 2).toUpperCase()}</span>
+      {label && <span className={styles.fallbackName}>{label}</span>}
+    </span>
+  )
+}
+
+/** Where a Video is on its way into the Library. Nothing, for one that is not. */
+function statusOf(video: VideoCard): ReactNode {
+  if (video.activeDownloadId) {
+    return (
+      <span className={styles.downloading}>
+        {video.activeDownloadState === 'Completed' ? 'Processing' : 'Downloading'}
+      </span>
+    )
+  }
+
+  const held = video.heldQualities ?? []
+  if (held.length === 0) return null
+
+  return (
+    <span className={styles.held} title={`In Library: ${held.join(', ')}`}>
+      In Library · {shortQualities(held)}
     </span>
   )
 }
 
 /**
- * The site and the release date, in one line and in that order: the site is
- * what a person recognises, and the date is what tells two releases of one
- * scene apart.
+ * A write to prdb that is still being repeated is not a problem anybody has to
+ * solve, whatever its last attempt said. One that was refused is.
  */
-function describe(video: VideoCard): string {
-  const released = video.releaseDate
-
-  return [video.site, released].filter(Boolean).join(' · ')
-}
-
-function statusOf(video: VideoCard): string[] {
-  if (video.wantedSyncFailure) return [`Wanted sync blocked: ${video.wantedSyncFailure}`]
-  if (video.wantedSyncPending) return ['Wanted sync pending']
-  if (video.catalogueNotice) return [video.catalogueNotice]
-  if (!video.activeDownloadId && !video.heldQualities?.length && !video.downloadReady) {
-    return [video.availability === 'ReleasesNeedInspection' ? 'Releases need inspection' : 'No identified Release yet']
+function noteOf(video: VideoCard): ReactNode {
+  if (video.wantedSyncPending) {
+    return <span title={video.wantedSyncFailure ?? undefined}>Wanted not synced yet, retrying</span>
   }
-  return []
+  if (video.wantedSyncFailure) return `Wanted sync blocked: ${video.wantedSyncFailure}`
+  return video.catalogueNotice
 }
 
-function compactQualities(qualities: readonly string[]): string[] {
-  return qualities.length <= 2
-    ? [...qualities]
-    : [...qualities.slice(0, 2), `+${qualities.length - 2}`]
+/** The best Quality held, and how many others there are. */
+function shortQualities(qualities: readonly string[]): string {
+  const [best, ...others] = [...qualities].sort((one, other) => lines(other) - lines(one))
+  return others.length > 0 ? `${best} +${others.length}` : best ?? ''
 }
 
-function describeCopies(qualities: readonly string[]): string {
-  return qualities.length === 1 ? `${qualities[0]} copy` : `${qualities.length} quality copies`
+function lines(quality: string): number {
+  return Number.parseInt(quality, 10) || 0
 }
 
-function describeRuntime(seconds: LibraryCard['runtimeSeconds']): string {
-  if (seconds == null) return ''
-  const minutes = Math.round(Number(seconds) / 60)
+function describeRuntime(seconds: number | string | null | undefined): string | null {
+  if (seconds == null) return null
+  const minutes = Math.max(1, Math.round(Number(seconds) / 60))
   return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes} min`
 }

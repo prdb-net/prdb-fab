@@ -98,6 +98,9 @@ message needs.
   through. The two entry points and the one implementation are unchanged.*)
 - Nothing offers the release view from a card. An action that spends bandwidth
   does not belong on a grid people scroll past; it belongs on the entry page.
+  (*Amended by
+  [ADR 0068](0068-a-card-offers-one-download-and-carries-its-marks-on-the-picture.md):
+  a card offers Download directly, and it is the only highlighted thing on it.*)
 - A card carries artwork, title, site, and the quality labels held — up to two,
   then `+N`. Site is on the card because two videos sharing a title are common.
   Release date, actors and runtime are on the entry page and in the hover
@@ -105,7 +108,9 @@ message needs.
   [ADR 0021](0021-a-video-file-is-read-once-and-what-is-read-decides-nothing.md),
   which settles **Runtime** as the word — this bullet said "duration" while the
   next one said "runtime" — and answers which file's runtime a card of two
-  shows: the one carrying the highest quality label.*)
+  shows: the one carrying the highest quality label.* *Amended again by
+  [ADR 0068](0068-a-card-offers-one-download-and-carries-its-marks-on-the-picture.md):
+  the runtime and the release date are on the card.*)
 - prdb bounds how noisy a card can get on its own: `VideoDetailDto` carries
   title, site, release date, actors, images and pre-names, and no runtime, tags
   or description. Anything else a card might show is local knowledge, not prdb's.

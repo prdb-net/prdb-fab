@@ -15,6 +15,32 @@
   --ok: #6fbf73;
   --bad: #d9736b;
 
+  /* Lighter than its neighbour, for the pointer being over it or for an edge
+     that has to be seen against a raised surface. */
+  --accent-bright: #a5d0ff;
+  --line-strong: #4b5768;
+
+  /* A tone as text, as the ground under that text, and as the edge around it. */
+  --good-text: #a5ecd0;
+  --good-surface: #132f28;
+  --good-line: #37816a;
+  --info-text: #b6d8f4;
+  --info-surface: #182b3d;
+  --info-line: #376b96;
+  --warn-text: #e8bd79;
+  --bad-text: #f1a29c;
+  --bad-surface: #402321;
+  --bad-line: #6f3935;
+
+  /* The navigation, one step behind the page. */
+  --chrome: #111317;
+
+  /* Under text that lies on a picture, and under anything that floats. */
+  --overlay: #0b0f15c7;
+  --shadow: #0000006b;
+
+  --page-width: 110rem;
+
   --gap: 0.75rem;
   --radius: 10px;
 

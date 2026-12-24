@@ -1854,6 +1854,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/catalogue/whats-new/arrivals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WhatsNewArrivals"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/catalogue/whats-new/observed": {
         parameters: {
             query?: never;
@@ -1902,6 +1937,9 @@ export interface paths {
             parameters: {
                 query?: {
                     page?: number | string;
+                    search?: string;
+                    filter?: components["schemas"]["CatalogueVideoFilter"];
+                    sort?: components["schemas"]["WantedVideoSort"];
                 };
                 header?: never;
                 path?: never;
@@ -6158,6 +6196,8 @@ export interface components {
             /** @default false */
             siteIgnored: boolean;
             catalogueNotice?: null | string;
+            /** Format: int64 */
+            durationMs?: null | number | string;
         };
         VideoChangeProgress: {
             /** Format: date-time */
@@ -6205,6 +6245,17 @@ export interface components {
             total: number | string;
             feedHasRun: boolean;
             recentWindowFilling: boolean;
+        };
+        /** @enum {unknown} */
+        WantedVideoSort: "WantedDescending" | "WantedAscending" | "ReleaseDateDescending" | "ReleaseDateAscending" | "TitleAscending" | "TitleDescending";
+        WhatsNewArrivals: {
+            /** Format: int32 */
+            newCount: number | string;
+            started: boolean;
+            /** Format: int64 */
+            newestVideoId?: null | number | string;
+            /** Format: date-time */
+            newestCreatedAt?: null | string;
         };
         WhatsNewObservation: {
             /** Format: int64 */

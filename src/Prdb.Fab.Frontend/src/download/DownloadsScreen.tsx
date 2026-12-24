@@ -1,8 +1,10 @@
 import { InfoHelp } from '../ui/InfoHelp.tsx'
+import { Loaded } from '../ui/Loaded.tsx'
 import { PageNotice } from '../ui/PageNotice.tsx'
+import { Pager } from '../ui/Pager.tsx'
 import { readPage } from '../ui/paging.ts'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, useParams, useSearchParams } from 'react-router'
 
 import {
@@ -22,6 +24,14 @@ import { videoReleasePath } from '../release/routes.ts'
 const states: readonly DownloadState[] = ['Outstanding', 'Completed', 'Collected', 'Failed', 'Abandoned']
 
 type Download = DownloadPage['downloads'][number]
+
+/**
+ * How soon the list is read again while it is open. The rows are local and the
+ * SABnzbd poll that changes them is its own routine's, so this asks nobody
+ * else anything (ADR 0018); it is quicker while something is on its way.
+ */
+const reread = (answer: DownloadPage | undefined) =>
+  Number(answer?.counts.outstanding ?? 0) + Number(answer?.counts.completed ?? 0) > 0 ? 5_000 : 20_000
 
 /**
  * `/downloads` is the list and `/downloads/{id}` is the list with one entry
@@ -49,6 +59,8 @@ export function DownloadsScreen() {
     queryKey: ['downloads', state ?? '', indexer ?? '', page],
     queryFn: () => listDownloads({ state, indexer, page }),
     enabled: legacy === null,
+    placeholderData: (held) => held,
+    refetchInterval: (query) => reread(query.state.data),
   })
 
   if (legacy !== null) {
@@ -59,7 +71,16 @@ export function DownloadsScreen() {
   }
 
   if (downloads.isPending) return <PageLoading label="Loading Downloads" />
-  if (downloads.isError) return <main className={styles.screen}>Downloads could not be read.</main>
+  // One missed reading of a list that is read again in seconds is not worth
+  // taking the list away for.
+  if (!downloads.data) {
+    return (
+      <main className={styles.screen}>
+        <h1>Downloads</h1>
+        <Loaded of="the Downloads" query={downloads}>{() => null}</Loaded>
+      </main>
+    )
+  }
 
   return (
     <DownloadList
@@ -103,29 +124,38 @@ function DownloadList({
   setFilter: (name: 'state' | 'indexer', value: string) => void
   goTo: (page: number) => void
 }) {
-  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [checked, setChecked] = useState<Set<string>>(new Set())
   const [confirming, setConfirming] = useState<DownloadSelectionPreview | null>(null)
   const queryClient = useQueryClient()
 
   // The bar names how many Downloads Stop following covers, so it must not
   // count rows that a changed filter or a turned page has taken off the list.
   const listing = `${state ?? ''}:${indexer ?? ''}:${answer.page}`
-  useEffect(() => setSelected(new Set()), [listing])
+  useEffect(() => setChecked(new Set()), [listing])
+  // Nor one that has finished while it was ticked and lost its checkbox.
+  const selected = answer.downloads
+    .filter((download) => download.state === 'Outstanding' && checked.has(download.id))
+    .map((download) => download.id)
 
   // ADR 0058: a destructive act is confirmed in the application. ADR 0040 has
   // the backend compute what the act covers and the act take the identifiers
   // that were shown, so the preview is fetched first and its own list is what
   // the dialog names.
   const ask = useMutation({
-    mutationFn: (ids: string[]) => previewStopFollowing(ids),
-    onSuccess: (preview) => setConfirming(preview),
+    mutationFn: ({ ids }: { ids: string[]; from: 'list' | 'detail' }) => previewStopFollowing(ids),
+    onSuccess: (preview) => {
+      if (preview.outcome === 'Ready') setConfirming(preview)
+      // Refused because it is no longer what it was, so show what it is.
+      else void queryClient.invalidateQueries({ queryKey: ['downloads'] })
+    },
   })
   const action = useMutation({
     mutationFn: (preview: DownloadSelectionPreview) =>
       stopFollowing(preview.downloads.map((download) => download.id)),
+    onError: () => setConfirming(null),
     onSuccess: () => {
       setConfirming(null)
-      setSelected(new Set())
+      setChecked(new Set())
       void queryClient.invalidateQueries({ queryKey: ['downloads'] })
       void queryClient.invalidateQueries({ queryKey: ['releases'] })
     },
@@ -137,6 +167,17 @@ function DownloadList({
   const counts = answer.counts
   const filtered = state !== undefined || indexer !== undefined
   const busy = ask.isPending || action.isPending
+  const problem = action.isError
+    ? 'This could not be done. Nothing was changed; try again.'
+    : ask.isError
+      ? 'The selection could not be checked. Try again.'
+      : ask.data && ask.data.outcome !== 'Ready' ? ask.data.detail : null
+  // Said where it was asked: the detail is the whole page on a phone.
+  const note = problem && <p className={styles.selectionNote} role="alert">{problem}</p>
+  const stop = (ids: string[], from: 'list' | 'detail') => {
+    action.reset()
+    ask.mutate({ ids, from })
+  }
 
   return (
     <main className={`${styles.screen} ${selectedId ? styles.hasSelection : ''}`}>
@@ -185,17 +226,16 @@ function DownloadList({
         </label>
       </div>
 
-      {selected.size > 0 && (
+      {ask.variables?.from === 'list' && note}
+      {selected.length > 0 && (
         <div className={styles.selectionBar}>
-          <span>{selected.size} selected</span>
-          <button type="button" disabled={busy} onClick={() => ask.mutate([...selected])}>
+          <span>{selected.length} selected</span>
+          <button type="button" disabled={busy} onClick={() => stop(selected, 'list')}>
             {ask.isPending ? 'Checking…' : 'Stop following'}
           </button>
-          <button type="button" className={styles.quietButton} disabled={busy} onClick={() => setSelected(new Set())}>
+          <button type="button" className={styles.quietButton} disabled={busy} onClick={() => setChecked(new Set())}>
             Clear
           </button>
-          {ask.data && ask.data.outcome !== 'Ready' && <span className={styles.selectionNote}>{ask.data.detail}</span>}
-          {(ask.isError || action.isError) && <span className={styles.selectionNote}>The selection could not be checked.</span>}
         </div>
       )}
 
@@ -242,10 +282,10 @@ function DownloadList({
                 download={download}
                 search={search}
                 selected={download.id === selectedId}
-                checked={selected.has(download.id)}
-                onCheck={(checked) => setSelected((held) => {
+                checked={checked.has(download.id)}
+                onCheck={(tick) => setChecked((held) => {
                   const next = new Set(held)
-                  if (checked) next.add(download.id)
+                  if (tick) next.add(download.id)
                   else next.delete(download.id)
                   return next
                 })}
@@ -260,16 +300,13 @@ function DownloadList({
             downloadId={selectedId}
             search={search}
             busy={busy}
-            onStopFollowing={() => ask.mutate([selectedId])}
+            note={ask.variables?.from === 'detail' && ask.variables.ids[0] === selectedId && note}
+            onStopFollowing={() => stop([selectedId], 'detail')}
           />
         )}
       </div>
 
-      {pages > 1 && current <= pages && <nav className={styles.pager}>
-        <button type="button" onClick={() => goTo(current - 1)} disabled={current <= 1}>Newer</button>
-        <span>Page {current} of {pages}</span>
-        <button type="button" onClick={() => goTo(current + 1)} disabled={current >= pages}>Older</button>
-      </nav>}
+      <div className={styles.pager}><Pager goTo={goTo} page={current} pages={pages} /></div>
     </main>
   )
 }
@@ -332,21 +369,25 @@ function DownloadDetail({
   downloadId,
   search,
   busy,
+  note,
   onStopFollowing,
 }: {
   downloadId: string
   search: string
   busy: boolean
+  /** Why Stop following did not happen, if it was asked here and did not. */
+  note: ReactNode
   onStopFollowing: () => void
 }) {
   const answer = useQuery({
     queryKey: ['downloads', 'one', downloadId],
     queryFn: () => listDownloads({ download: downloadId, page: 1 }),
+    refetchInterval: (query) => reread(query.state.data),
   })
   const backTo = { pathname: '/downloads', search }
 
   if (answer.isPending) return <article className={styles.detail}><p>Loading this Download…</p></article>
-  if (answer.isError) return <article className={styles.detail}><p>This Download could not be read.</p></article>
+  if (!answer.data) return <article className={styles.detail}><p>This Download could not be read.</p></article>
 
   const download = answer.data.downloads[0]
   if (!download) {
@@ -396,6 +437,7 @@ function DownloadDetail({
           <button type="button" disabled={busy} onClick={onStopFollowing}>Stop following</button>
         )}
       </div>
+      {note}
 
       {(download.nzoId || download.stageLog) && (
         <details className={styles.technicalDetails}>
