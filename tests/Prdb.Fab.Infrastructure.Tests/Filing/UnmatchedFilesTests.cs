@@ -170,6 +170,25 @@ public sealed class UnmatchedFilesTests
     }
 
     [Fact]
+    public async Task A_proposal_that_comes_with_candidates_is_not_asked_about_again()
+    {
+        var prdb = new FakePrdbApi();
+        await using var database = await WithKeyAsync(prdb);
+        var id = await AddAsync(database, change: Proposed);
+        prdb.Answers("/videos/identify", Results(
+            Named(id, 2, 3).Replace("\"candidates\": []", $"\"candidates\": [\"{Guid.NewGuid()}\"]", StringComparison.Ordinal)));
+
+        Assert.Equal(1, (await RunAsync(database)).ItemsHandled);
+        database.Time.Advance(TimeSpan.FromDays(30));
+        Assert.Equal(RunResult.NothingToDo, await RunAsync(database));
+
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        Assert.Single(await context.ArrivingFileCandidates.ToListAsync(Token));
+        Assert.Empty(await context.UnmatchedFiles.ToListAsync(Token));
+    }
+
+    [Fact]
     public async Task What_a_person_does_while_prdb_answers_stands()
     {
         var prdb = new FakePrdbApi();

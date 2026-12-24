@@ -56,7 +56,6 @@ public sealed class UnmatchedFilesRoutine(
             row.Reason == ArrivingFileReason.Unidentified
             && row.IsOnDisk
             && row.MatchedBy != IdentificationRung.PreviewHash
-            && (row.VideoId != null
-                || !context.ArrivingFileCandidates.Any(candidate => candidate.ArrivingFileId == row.Id))
+            && !context.ArrivingFileCandidates.Any(candidate => candidate.ArrivingFileId == row.Id)
             && !context.UnmatchedFiles.Any(asked => asked.ArrivingFileId == row.Id && asked.DueAt > now));
 }
