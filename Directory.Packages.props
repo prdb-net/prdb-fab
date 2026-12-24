@@ -10,7 +10,7 @@
     <!-- ADR 0040: the document the frontend's types are generated from. -->
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.10" />
     <!-- Writes that document at build time, without the application running. -->
-    <PackageVersion Include="Microsoft.Extensions.ApiDescription.Server" Version="10.0.10" />
+    <PackageVersion Include="Microsoft.Extensions.ApiDescription.Server" Version="11.0.1" />
     <!--
       Microsoft.AspNetCore.OpenApi 10.0.10 still pulls Microsoft.OpenApi 2.0.0,
       which carries GHSA-v5pm-xwqc-g5wc. Referencing a patched 2.x directly
