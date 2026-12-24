@@ -19,6 +19,20 @@ before changing the tag — the backup file is deliberately not the whole of it.
 
 ## [Unreleased]
 
+## [0.26.3] - 2026-12-24
+
+This patch release empties more of the Review queue by itself, now that prdb is
+surer about many files.
+
+### Changed
+
+- prdb is asked again about files that wait to be confirmed, not only about those
+  without a match. prdb now treats a file as a safe match when the Site and the
+  release date are right and part of the title or a credited Actor fits, so many
+  of them are filed without a confirmation. Files that are already waiting are
+  asked about after the update. If you only accept Exact identifications for
+  filing, they keep waiting.
+
 ## [0.26.2] - 2026-12-24
 
 This patch release fixes identifying releases right after a start.

@@ -77,8 +77,9 @@ public enum PrdbWork
     ReleaseIdentification,
 
     /// <summary>
-    /// ADR 0069: asking again about files prdb named nothing for. In the same
-    /// background pool, because nothing waits on the answer.
+    /// ADR 0069: asking again about files prdb named nothing for or only
+    /// proposed a Video for. In the same background pool, because nothing waits
+    /// on the answer.
     /// </summary>
     UnmatchedFiles,
 }

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 
 using Prdb.Fab.Core.Filing;
+using Prdb.Fab.Core.ReleaseDiscovery;
 using Prdb.Fab.Core.Scheduling;
 using Prdb.Fab.Core.Sync;
 using Prdb.Fab.Infrastructure.Persistence;
@@ -8,8 +9,9 @@ using Prdb.Fab.Infrastructure.Persistence;
 namespace Prdb.Fab.Infrastructure.Filing;
 
 /// <summary>
-/// ADR 0069: asks prdb again about the files it named nothing for, so that one
-/// it has learnt since leaves <em>No match</em> without anybody looking there.
+/// ADR 0069: asks prdb again about the files it named nothing for, and about
+/// those whose Video still waits to be confirmed, so that what it has learnt
+/// since takes them out of the Review Queue without anybody looking there.
 /// </summary>
 /// <remarks>
 /// A routine of its own beside <see cref="ArrivalIdentificationRoutine"/>
@@ -45,9 +47,16 @@ public sealed class UnmatchedFilesRoutine(
     /// A file with no row yet has never been asked about again, which is every
     /// one that was already waiting when this arrived.
     /// </summary>
+    /// <remarks>
+    /// Not a proposal made from preview-hash evidence (ADR 0062): prdb's own
+    /// ladder named nothing there, and that answer would take the proposal away.
+    /// </remarks>
     public static IQueryable<ArrivingFileRow> Due(FabDbContext context, DateTimeOffset now) =>
-        context.ReviewGroup(ReviewQueueGroup.NoMatch).Where(row =>
+        context.ArrivingFiles.Where(row =>
             row.Reason == ArrivingFileReason.Unidentified
             && row.IsOnDisk
+            && row.MatchedBy != IdentificationRung.PreviewHash
+            && (row.VideoId != null
+                || !context.ArrivingFileCandidates.Any(candidate => candidate.ArrivingFileId == row.Id))
             && !context.UnmatchedFiles.Any(asked => asked.ArrivingFileId == row.Id && asked.DueAt > now));
 }
