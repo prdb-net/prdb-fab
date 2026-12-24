@@ -83,6 +83,27 @@ dismissed while prdb was answering keeps what the person did.
 How often and when are kept in a table of their own, which is not exported: it
 is a pace, and losing it costs one early question.
 
+## Proposals are asked about again too
+
+Amended after prdb began to answer `Strong` where a name carries the Site, the
+release date and part of the title or a credited actor. Files already waiting
+under *To confirm* had been asked under the old rule and would have stayed
+there. The reasoning above holds for them as well: prdb learns hashes and names
+at any time, and only asking finds out.
+
+So an open entry with a Proposed Video is asked about at the same pace, by the
+same routine. An answer the gate admits files it, a different Video replaces the
+proposal, and an answer that names nothing takes the proposal back. The same
+Video at the same confidence changes only when to ask next. A new answer starts
+the pace over.
+
+A proposal made from preview-hash evidence
+([ADR 0062](0062-a-preview-hash-binding-is-evidence-and-prdbs-answer-is-still-the-authority.md))
+is left alone, because prdb's own ladder named nothing for it.
+
+The gate itself is unchanged. What is certain enough to file is said by prdb and
+not decided here.
+
 ## Why proposals may be confirmed together
 
 ADR 0022 refused this because a person vouches for each assignment. That still

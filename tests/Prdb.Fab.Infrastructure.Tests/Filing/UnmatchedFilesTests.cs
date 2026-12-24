@@ -14,7 +14,7 @@ using Xunit;
 
 namespace Prdb.Fab.Infrastructure.Tests.Filing;
 
-/// <summary>ADR 0069: prdb is asked again about the files it named nothing for.</summary>
+/// <summary>ADR 0069: prdb is asked again about files it named nothing for or only proposed a Video for.</summary>
 public sealed class UnmatchedFilesTests
 {
     private static readonly Guid Video = Guid.Parse("a1a1a1a1-0000-0000-0000-000000000001");
@@ -75,17 +75,23 @@ public sealed class UnmatchedFilesTests
         Assert.Equal(ArrivingFileState.AwaitingFiling, filing.State);
         Assert.Null(filing.Reason);
         Assert.Equal(Video, filing.VideoId);
-        Assert.Empty(await context.UnmatchedFiles.ToListAsync(Token));
+        // The proposal is asked about again; what is being filed is not.
+        Assert.Equal(probable, (await context.UnmatchedFiles.SingleAsync(Token)).ArrivingFileId);
         Assert.Equal(2, await context.IdentificationOutcomes.CountAsync(Token));
     }
 
     [Fact]
-    public async Task Only_files_without_a_match_that_are_still_there_are_asked_about()
+    public async Task Only_files_prdb_can_still_settle_that_are_still_there_are_asked_about()
     {
         var prdb = new FakePrdbApi();
         await using var database = await WithKeyAsync(prdb);
         var siteOnly = await AddAsync(database, change: row => row.SiteId = Site);
-        await AddAsync(database, change: row => row.VideoId = Video);
+        await AddAsync(database, change: row =>
+        {
+            row.VideoId = Video;
+            row.Confidence = IdentificationConfidence.Strong;
+            row.MatchedBy = IdentificationRung.PreviewHash;
+        });
         await AddAsync(database, change: row => row.IsOnDisk = false);
         await AddAsync(database, ArrivingFileReason.UnreadableQuality);
         var several = await AddAsync(database);
@@ -103,6 +109,83 @@ public sealed class UnmatchedFilesTests
         Assert.Equal(siteOnly.ToString("D"), Assert.Single(body.RootElement.GetProperty("files").EnumerateArray()).GetProperty("ref").GetString());
         await using var check = database.Scope();
         Assert.Equal(Site, (await check.ServiceProvider.GetRequiredService<FabDbContext>().ArrivingFiles.SingleAsync(row => row.Id == siteOnly, Token)).SiteId);
+    }
+
+    [Fact]
+    public async Task A_proposal_that_was_already_waiting_is_filed_once_prdb_is_sure()
+    {
+        var prdb = new FakePrdbApi();
+        await using var database = await WithKeyAsync(prdb);
+        var id = await AddAsync(database, change: Proposed);
+        prdb.Answers("/videos/identify", Results(Named(id, 3, 3)));
+
+        Assert.Equal(1, (await RunAsync(database)).ItemsHandled);
+
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        var row = await context.ArrivingFiles.SingleAsync(Token);
+        Assert.Equal(ArrivingFileState.AwaitingFiling, row.State);
+        Assert.Null(row.Reason);
+        Assert.Equal(IdentificationConfidence.Strong, row.Confidence);
+        Assert.Empty(await context.UnmatchedFiles.ToListAsync(Token));
+    }
+
+    [Fact]
+    public async Task A_proposal_prdb_repeats_waits_longer_each_time_and_is_no_new_outcome()
+    {
+        var prdb = new FakePrdbApi();
+        await using var database = await WithKeyAsync(prdb);
+        var id = await AddAsync(database, change: Proposed);
+
+        foreach (var days in new[] { 1, 2, 4, 7 })
+        {
+            prdb.Answers("/videos/identify", Results(Named(id, 2, 3)));
+            Assert.Equal(1, (await RunAsync(database)).ItemsHandled);
+            database.Time.Advance(TimeSpan.FromDays(days) - TimeSpan.FromMinutes(1));
+            Assert.Equal(RunResult.NothingToDo, await RunAsync(database));
+            database.Time.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        Assert.Equal(id, (await context.ReviewGroup(ReviewQueueGroup.Proposed).SingleAsync(Token)).Id);
+        Assert.Empty(await context.IdentificationOutcomes.ToListAsync(Token));
+    }
+
+    [Fact]
+    public async Task A_proposal_prdb_no_longer_makes_is_taken_back()
+    {
+        var prdb = new FakePrdbApi();
+        await using var database = await WithKeyAsync(prdb);
+        var id = await AddAsync(database, change: Proposed);
+        prdb.Answers("/videos/identify", Nothing(id));
+
+        await RunAsync(database);
+
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        var row = await context.ReviewGroup(ReviewQueueGroup.NoMatch).SingleAsync(Token);
+        Assert.Null(row.VideoId);
+        Assert.Equal(1, (await context.UnmatchedFiles.SingleAsync(Token)).Asks);
+    }
+
+    [Fact]
+    public async Task A_proposal_that_comes_with_candidates_is_not_asked_about_again()
+    {
+        var prdb = new FakePrdbApi();
+        await using var database = await WithKeyAsync(prdb);
+        var id = await AddAsync(database, change: Proposed);
+        prdb.Answers("/videos/identify", Results(
+            Named(id, 2, 3).Replace("\"candidates\": []", $"\"candidates\": [\"{Guid.NewGuid()}\"]", StringComparison.Ordinal)));
+
+        Assert.Equal(1, (await RunAsync(database)).ItemsHandled);
+        database.Time.Advance(TimeSpan.FromDays(30));
+        Assert.Equal(RunResult.NothingToDo, await RunAsync(database));
+
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        Assert.Single(await context.ArrivingFileCandidates.ToListAsync(Token));
+        Assert.Empty(await context.UnmatchedFiles.ToListAsync(Token));
     }
 
     [Fact]
@@ -170,6 +253,13 @@ public sealed class UnmatchedFilesTests
             Assert.Null(file.PreviewEvidence);
             Assert.Null(file.ApprovedAt);
         });
+    }
+
+    private static void Proposed(ArrivingFileRow row)
+    {
+        row.VideoId = Video;
+        row.Confidence = IdentificationConfidence.Probable;
+        row.MatchedBy = IdentificationRung.ReleaseName;
     }
 
     private static async Task<RunResult> RunAsync(TestDatabase database)

@@ -173,7 +173,26 @@ public sealed class ArrivalIdentifier(
             await catalogue.SiteAsync(siteId, answer.Site.Title, network: null, cancellationToken);
         }
 
-        if ((answer.VideoId ?? answer.Video?.Id) is null && candidates.Length == 0)
+        var videoId = answer.VideoId ?? answer.Video?.Id;
+        var confidence = Confidence(answer.Confidence);
+        var matchedBy = Rung(answer.MatchedBy);
+        var mayFile = AfterDownloadGate.Admits(videoId, confidence, matchedBy, admitted);
+        var sameAgain = askedAgain
+            && !mayFile
+            && candidates.Length == 0
+            && videoId == arrival.VideoId
+            && (videoId is null || confidence == arrival.Confidence);
+
+        // Several candidates are a person's question, and what the gate lets
+        // through needs no other answer. Everything else is asked about again.
+        if (mayFile || candidates.Length > 0)
+        {
+            if (unmatched is not null)
+            {
+                context.UnmatchedFiles.Remove(unmatched);
+            }
+        }
+        else
         {
             if (unmatched is null)
             {
@@ -181,26 +200,23 @@ public sealed class ArrivalIdentifier(
                 context.UnmatchedFiles.Add(unmatched);
             }
 
-            unmatched.Asks++;
+            unmatched.Asks = sameAgain ? unmatched.Asks + 1 : 1;
             unmatched.DueAt = now + UnmatchedFiles.NextAskAfter(unmatched.Asks);
-
-            if (askedAgain)
-            {
-                // The same nothing again. It is not an outcome of the gate
-                // either: a week of repeated questions would otherwise be read
-                // on the status page as a week of failed Identifications.
-                arrival.SiteId = answer.Site?.Id ?? arrival.SiteId;
-                return;
-            }
         }
-        else if (unmatched is not null)
+
+        if (sameAgain)
         {
-            context.UnmatchedFiles.Remove(unmatched);
+            // The same answer again. It is not an outcome of the gate either: a
+            // week of repeated questions would otherwise be read on the status
+            // page as a week of failed Identifications.
+            arrival.MatchedBy = videoId is null ? arrival.MatchedBy : matchedBy;
+            arrival.SiteId = answer.Site?.Id ?? arrival.SiteId;
+            return;
         }
 
-        arrival.VideoId = answer.VideoId ?? answer.Video?.Id;
-        arrival.Confidence = Confidence(answer.Confidence);
-        arrival.MatchedBy = Rung(answer.MatchedBy);
+        arrival.VideoId = videoId;
+        arrival.Confidence = confidence;
+        arrival.MatchedBy = matchedBy;
         arrival.SiteId = answer.Site?.Id;
 
         foreach (var candidate in candidates)
@@ -212,7 +228,6 @@ public sealed class ArrivalIdentifier(
             });
         }
 
-        var mayFile = AfterDownloadGate.Admits(arrival.VideoId, arrival.Confidence, arrival.MatchedBy, admitted);
         arrival.State = mayFile
             ? ArrivingFileState.AwaitingFiling
             : ArrivingFileState.AwaitingIdentification;
@@ -246,7 +261,7 @@ public sealed class ArrivalIdentifier(
 
         if (await context.CollectionPreparations.AnyAsync(row => row.Phase == "Preview", cancellationToken))
         {
-            await CollectionChanges.ReplanAsync(context, file, "prdb now has a match for this file.", cancellationToken);
+            await CollectionChanges.ReplanAsync(context, file, "prdb now answers differently for this file.", cancellationToken);
         }
         else
         {
