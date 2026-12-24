@@ -14,17 +14,18 @@ import { usePreview } from './preview.ts'
 import styles from './ContextBrowse.module.css'
 import { usePreference } from './toggle.ts'
 
-export type DirectoryScope = 'Favourites' | 'All'
+export type DirectoryScope = 'Favourites' | 'All' | 'Ignored'
 
 /** Favourites or everything, which both directories are asked in the same way. */
-export function ScopeControl({ of, scope, choose }: {
+export function ScopeControl<Scope extends DirectoryScope>({ of, scope, scopes, choose }: {
   of: string
-  scope: DirectoryScope
-  choose: (scope: DirectoryScope) => void
+  scope: Scope
+  scopes: readonly Scope[]
+  choose: (scope: Scope) => void
 }) {
   return (
     <div aria-label={`${of} shown`} className={list.segmented} role="group">
-      {(['Favourites', 'All'] as const).map((value) => (
+      {scopes.map((value) => (
         <button aria-pressed={scope === value} key={value} onClick={() => choose(value)} type="button">{value}</button>
       ))}
     </div>
@@ -41,6 +42,7 @@ export function DirectoryCard({
   releasesTo,
   favourite,
   writeFavourite,
+  unignore,
 }: {
   title: string
   facts: string
@@ -50,6 +52,8 @@ export function DirectoryCard({
   releasesTo: string
   favourite: boolean
   writeFavourite: (desired: boolean) => Promise<AccountPreferenceVerdict>
+  /** The way back for an ignored Site, which cannot be a Favourite and so carries no heart. */
+  unignore?: ReactNode
 }) {
   const preference = usePreference(favourite, writeFavourite)
 
@@ -58,7 +62,8 @@ export function DirectoryCard({
       artwork={artworkPath
         ? <CachedArtwork path={artworkPath} title={title} />
         : <span className={gridStyles.frame}><ArtworkFallback title={title} /></span>}
-      mark={(
+      actions={unignore}
+      mark={!unignore && (
         <PreferenceMark
           icon="favourite"
           label={favourite ? `Remove ${title} from Favourites` : `Add ${title} to Favourites`}
@@ -80,7 +85,21 @@ export function DirectoryCard({
 }
 
 /** What an empty directory says, which depends on whether it was only asked for Favourites. */
-export function DirectoryEmpty({ noun, scope, showAll }: { noun: string; scope: DirectoryScope; showAll: () => void }) {
+export function DirectoryEmpty({ noun, scope, filtered = false, showAll }: {
+  noun: string
+  scope: DirectoryScope
+  filtered?: boolean
+  showAll: () => void
+}) {
+  if (scope === 'Ignored' && !filtered) {
+    return (
+      <>
+        <strong>No {noun}s are ignored.</strong>
+        <p>Ignore a {noun} from the menu of one of its Videos or on its own page, and its Videos are no longer offered.</p>
+      </>
+    )
+  }
+
   return scope === 'Favourites' ? (
     <>
       <strong>No favourite {noun}s here.</strong>

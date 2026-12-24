@@ -444,10 +444,11 @@ public sealed class ReviewAndTidyTests
         Directory.CreateDirectory(job);
         var externalEmpty = Directory.CreateDirectory(Path.Combine(external, "empty")).FullName;
         var link = Path.Combine(job, "linked");
-        Directory.CreateSymbolicLink(link, external);
 
         try
         {
+            SymbolicLinks.ToDirectory(link, external);
+
             await using var database = await TestDatabase.CreateAsync();
             await SeedDownloadAndArrivalsAsync(database, Guid.NewGuid());
             await ConfigureTidyAsync(database, root);

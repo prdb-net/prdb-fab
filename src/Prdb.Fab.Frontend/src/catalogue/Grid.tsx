@@ -111,7 +111,10 @@ function CatalogueCard({
     <Card
       actions={<CardActions includeSite={includeSite} returnTo={returnTo} video={video} />}
       artwork={<Artwork fallbackLabel={video.site ?? undefined} title={video.title} videoId={video.id} />}
-      mark={<PreferenceMark icon="wanted" label={video.wanted ? 'Remove from Wanted' : 'Mark Wanted'} preference={wanted} />}
+      /* prdb refuses a Wanted Video of an ignored Site, so there is no mark to set. */
+      mark={!video.siteIgnored && (
+        <PreferenceMark icon="wanted" label={video.wanted ? 'Remove from Wanted' : 'Mark Wanted'} preference={wanted} />
+      )}
       meta={<SiteAndDate releaseDate={video.releaseDate} site={video.site} />}
       note={noteOf(video)}
       onOpen={() => onOpen(video)}

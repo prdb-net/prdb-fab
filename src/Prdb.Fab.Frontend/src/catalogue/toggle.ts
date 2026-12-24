@@ -8,13 +8,21 @@ import type { AccountPreferenceVerdict } from '../api/client.ts'
  * The control and the sentence explaining a refusal are drawn in different
  * places — one on the picture, the other under it — so what they share is here.
  */
-export function usePreference(active: boolean, write: (desired: boolean) => Promise<AccountPreferenceVerdict>) {
+export function usePreference(
+  active: boolean,
+  write: (desired: boolean) => Promise<AccountPreferenceVerdict>,
+  /** What this answer changes outside the Catalogue, by the first part of its query keys. */
+  alsoStale: readonly string[] = [],
+) {
   const cache = useQueryClient()
   const mutation = useMutation({
     mutationFn: () => write(!active),
     onSuccess: async (verdict) => {
       if (verdict.outcome === 'Updated') {
-        await cache.invalidateQueries({ queryKey: ['catalogue'] })
+        await Promise.all([
+          cache.invalidateQueries({ queryKey: ['catalogue'] }),
+          ...alsoStale.map((name) => cache.invalidateQueries({ queryKey: [name] })),
+        ])
       }
     },
   })
@@ -26,6 +34,12 @@ export function usePreference(active: boolean, write: (desired: boolean) => Prom
     problem: mutation.error?.message
       ?? (verdict && verdict.outcome !== 'Updated' ? verdict.detail : null),
     toggle: () => mutation.mutate(),
+    /** The same, for a question that closes once the answer was accepted. */
+    toggleThen: (accepted: () => void) => mutation.mutate(undefined, {
+      onSuccess: (answer) => {
+        if (answer.outcome === 'Updated') accepted()
+      },
+    }),
   }
 }
 

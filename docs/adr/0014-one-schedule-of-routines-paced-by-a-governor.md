@@ -154,7 +154,8 @@ Favourites. Backlog pages yield and resume after ten seconds. The idle profile
 adds one request per hour, approximately 10.21 requests/hour; the account feeds
 are not shed. Status includes `prdb.ignored-sites` alongside other prdb routines
 and shows its last success/failure/deferral. Site and Video surfaces explain a
-known restriction; the Ignore list itself is managed at prdb.
+known restriction. The Ignore list was managed only at prdb until
+[ADR 0070](0070-a-site-is-ignored-here-and-its-videos-are-no-longer-offered.md).
 
 ## Amendment: Site change cadence and handoff
 

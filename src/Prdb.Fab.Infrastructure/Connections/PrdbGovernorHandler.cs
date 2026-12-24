@@ -38,7 +38,7 @@ internal sealed class PrdbGovernorHandler(PrdbGovernor governor, TimeProvider ti
         if (!verdict.Sends)
         {
             governor.Costs.Deferred(work, verdict.Wait);
-            throw new PrdbDeferredException(work, verdict.Wait, verdict.Reason);
+            throw new PrdbDeferredException(work, verdict.Wait, verdict.Reason, verdict.Cause);
         }
 
         governor.Debit(work);

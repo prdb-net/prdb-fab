@@ -95,6 +95,16 @@ Quality available and submits it to SABnzbd; its overflow menu still opens the
 Video's Releases table for an exact choice. The card is the same on every list,
 a Site's and an Actor's own pages included. The bookmark on its picture marks
 the Video Wanted; the heart on a Site or an Actor marks it as a Favourite.
+
+A Site can be ignored from the menu of one of its Videos or on its own page.
+That is written to your prdb account, which removes the Site from your
+Favourites and its Videos from your Wanted list; unignoring does not bring them
+back. Its Videos are then left out of What's new, Search and the Actors' pages,
+except those in your Library or being downloaded, and none is downloaded
+automatically. Its Releases are no longer kept up to date either; to download
+one of its Videos anyway, search the Indexers from its Releases first. **Sites →
+Ignored** lists every Site you ignore.
+
 **Settings → Downloads** sets the highest Quality and lower-Quality fallback
 ladder used by that direct action. Because Newznab has no dependable Quality
 field, common Release-name tags are used as hints and an unlabelled Release is

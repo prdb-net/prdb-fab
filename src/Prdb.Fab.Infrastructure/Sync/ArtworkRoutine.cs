@@ -211,17 +211,21 @@ public sealed class ArtworkRoutine(
     /// narrows to what is actually missing before pinning is asked about, and
     /// once the warm pass has caught up that set is empty rather than enormous.
     /// Videos with no release date sort last — they are the ones no browse
-    /// surface puts on a first page either.
+    /// surface puts on a first page either. Videos of an Ignored Site are left
+    /// out: the lists this pass draws ahead for do not show them (ADR 0070),
+    /// and the Site's own page fetches what it needs when somebody opens it.
     /// </remarks>
     private async Task<int> WarmVideosAsync(CancellationToken cancellationToken)
     {
+        var ignored = IgnoredSites.LocalIds(context);
         var pending = ChosenImages.In(
             context,
             context.CatalogueImages.Where(image => !image.Cached && !image.FoundDead));
 
         var due = await pending
             .Join(
-                pins.Unpinned(context.CatalogueVideos),
+                pins.Unpinned(context.CatalogueVideos)
+                    .Where(video => video.SiteId == null || !ignored.Contains(video.SiteId.Value)),
                 image => image.VideoId,
                 video => video.Id,
                 (image, video) => new { Image = image, video.ReleaseDate })

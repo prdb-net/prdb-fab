@@ -228,7 +228,7 @@ public sealed class CollectionUndoTests : IDisposable
         var outside = Path.Combine(root, "outside");
         Directory.CreateDirectory(outside);
         Directory.Delete(Path.GetDirectoryName(Destination)!);
-        Directory.CreateSymbolicLink(Path.GetDirectoryName(Destination)!, outside);
+        SymbolicLinks.ToDirectory(Path.GetDirectoryName(Destination)!, outside);
         await RunAsync(database);
         Assert.True(File.Exists(Source));
         Assert.Empty(Directory.GetFiles(outside));

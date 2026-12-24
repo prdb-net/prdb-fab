@@ -33,7 +33,13 @@ public sealed class ReleaseBrowse(
         var selected = await context.CatalogueVideos
             .AsNoTracking()
             .Where(row => row.PrdbId == prdbId)
-            .Select(row => new { row.Id, row.PrdbId, row.Title })
+            .Select(row => new
+            {
+                row.Id,
+                row.PrdbId,
+                row.Title,
+                SiteIgnored = row.SiteId != null && IgnoredSites.LocalIds(context).Contains(row.SiteId.Value),
+            })
             .SingleOrDefaultAsync(cancellationToken);
 
         if (selected is null) return null;
@@ -64,7 +70,8 @@ public sealed class ReleaseBrowse(
                         ranking.RetryBudget,
                         ranking.Ranked.FirstOrDefault(),
                         history,
-                        heldQualities),
+                        heldQualities,
+                        selected.SiteIgnored),
                 cancellationToken);
     }
 
@@ -320,4 +327,5 @@ public sealed record VideoAcquisition(
     int RetryBudget,
     ReleaseChoice? NextRelease,
     IReadOnlyList<DownloadSelectionRow> Downloads,
-    IReadOnlyList<string> HeldQualities);
+    IReadOnlyList<string> HeldQualities,
+    bool SiteIgnored);

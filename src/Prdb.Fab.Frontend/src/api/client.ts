@@ -504,7 +504,7 @@ export async function readSpriteTiles(
 export async function listSites(
   search: string,
   page: number,
-  scope: 'Favourites' | 'All',
+  scope: 'Favourites' | 'All' | 'Ignored',
   held: boolean,
 ): Promise<SitePage> {
   return json<SitePage>(
@@ -543,6 +543,11 @@ export async function setFavouriteActor(prdbId: string, desired: boolean): Promi
 
 export async function setFavouriteSite(prdbId: string, desired: boolean): Promise<AccountPreferenceVerdict> {
   return preference(`/api/catalogue/sites/${segment(prdbId)}/favourite`, desired)
+}
+
+/** ADR 0070. Setting it also takes away the Site's Favourite and its Wanted Videos, for good. */
+export async function setIgnoredSite(prdbId: string, desired: boolean): Promise<AccountPreferenceVerdict> {
+  return preference(`/api/catalogue/sites/${segment(prdbId)}/ignored`, desired)
 }
 
 export async function downloadBest(prdbId: string): Promise<DownloadVerdict> {

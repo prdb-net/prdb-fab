@@ -89,8 +89,8 @@ public sealed class CollectionScanTests : IDisposable
         var nested = Path.Combine(Existing, "nested");
         Directory.CreateDirectory(nested);
         await File.WriteAllTextAsync(Path.Combine(nested, "keep.mkv"), "video", Token);
-        Directory.CreateSymbolicLink(Path.Combine(nested, "cycle"), Existing);
-        Directory.CreateSymbolicLink(Path.Combine(Existing, "escape"), root);
+        SymbolicLinks.ToDirectory(Path.Combine(nested, "cycle"), Existing);
+        SymbolicLinks.ToDirectory(Path.Combine(Existing, "escape"), root);
         var downloads = Path.Combine(Existing, "downloads");
         Directory.CreateDirectory(downloads);
         await File.WriteAllTextAsync(Path.Combine(downloads, "skip.mkv"), "download", Token);

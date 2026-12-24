@@ -96,12 +96,14 @@ public sealed class PrdbGovernor(TimeProvider time, ILogger<PrdbGovernor> logger
             var now = time.GetUtcNow();
             if (work == PrdbWork.Verification) return GovernorVerdict.Send;
             if (refusedWith is { } refused)
-                return GovernorVerdict.Defer(Backoff.Longest, $"prdb refused the key with {refused}");
+                return GovernorVerdict.Defer(Backoff.Longest, $"prdb refused the key with {refused}",
+                    PrdbDeferral.KeyRefused);
             if (spentUntil is { } until && until > now)
                 return GovernorVerdict.Defer(until - now, "prdb requested a quota wait (Retry-After)");
             if (work == PrdbWork.BudgetReading) return GovernorVerdict.Send;
             if (!Fresh()) return GovernorVerdict.Defer(PrdbBudget.ShortestWait,
-                "current hourly and monthly account counters are unavailable; waiting for a budget reading");
+                "current hourly and monthly account counters are unavailable; waiting for a budget reading",
+                PrdbDeferral.NoReading);
 
             foreach (var (budget, window) in new[] { (hourly!, "hourly"), (monthly!, "rolling monthly") })
             {
@@ -235,8 +237,9 @@ public sealed class PrdbGovernor(TimeProvider time, ILogger<PrdbGovernor> logger
 
 public sealed record PrdbQuotaSnapshot(PrdbBudget? Hourly, PrdbBudget? Monthly,
     DateTimeOffset? ObservedAt, bool Fresh, DateTimeOffset? RetryAfterUntil, DateTimeOffset? BackgroundDueAt);
-public sealed record GovernorVerdict(bool Sends, TimeSpan Wait, string? Reason)
+public sealed record GovernorVerdict(bool Sends, TimeSpan Wait, string? Reason, PrdbDeferral Cause = PrdbDeferral.Budget)
 {
     public static GovernorVerdict Send { get; } = new(true, TimeSpan.Zero, null);
-    public static GovernorVerdict Defer(TimeSpan wait, string reason) => new(false, wait, reason);
+    public static GovernorVerdict Defer(TimeSpan wait, string reason, PrdbDeferral cause = PrdbDeferral.Budget) =>
+        new(false, wait, reason, cause);
 }

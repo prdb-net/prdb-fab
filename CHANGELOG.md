@@ -19,6 +19,36 @@ before changing the tag — the backup file is deliberately not the whole of it.
 
 ## [Unreleased]
 
+### Added
+
+- Ignore a Site, from the menu of one of its Videos or on its own page, and take
+  it back the same way. prdb-fab asks first, because prdb also removes the Site
+  from your Favourites and its Videos from your Wanted list, and unignoring does
+  not bring them back. The list belongs to your prdb account, so it is the same
+  one you see there.
+- **Ignored** under Sites shows every Site you ignore.
+
+### Changed
+
+- Videos of an ignored Site no longer appear in What's new, in Search or on the
+  page of an Actor. They stay on the Site's own page, and so does everything that
+  is in your Library or being downloaded. This also applies to Sites you already
+  ignore in prdb.
+- prdb-fab no longer prepares pictures for the Videos of an ignored Site, and no
+  longer asks prdb about its Releases every day, which leaves more of your
+  request budget for the rest. To download one of its Videos anyway, search the
+  Indexers from its Releases first.
+
+### Fixed
+
+- After a Site is no longer ignored, its Videos stop saying that they could not
+  be marked as Wanted because of it.
+- When prdb does not answer or refuses the API key, marking something as Wanted,
+  as a Favourite or as ignored says so, instead of saying that prdb is
+  rate-limited.
+- The number beside Review queue follows files that arrive while you are on
+  another page.
+
 ## [0.26.3] - 2026-12-24
 
 This patch release empties more of the Review queue by itself, now that prdb is

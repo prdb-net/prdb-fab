@@ -99,6 +99,85 @@ public sealed class IgnoredSiteTests
         Assert.True((await context.IgnoredSites.SingleAsync(Token)).Ignored);
     }
 
+    [Fact]
+    public async Task A_persons_ignore_reaches_prdb_and_takes_the_same_intent_away_as_an_observed_one()
+    {
+        var api = new FakePrdbApi().Answers($"/ignored-sites/{Site}", "{\"favoriteRemoved\":true,\"wantedRemovedCount\":1}");
+        await using var db = await CreateAsync(api);
+        await using var scope = db.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        var preferences = scope.ServiceProvider.GetRequiredService<AccountPreferences>();
+        await preferences.StageWantedAsync(Video, Stamp, Token);
+
+        var verdict = await preferences.SetAsync(AccountPreferenceKind.IgnoredSite, Site, true, Token);
+
+        Assert.Equal(AccountPreferenceOutcome.Updated, verdict.Outcome);
+        Assert.Single(api.AskingFor($"/ignored-sites/{Site}"));
+        Assert.True((await context.IgnoredSites.SingleAsync(Token)).Ignored);
+        Assert.False(await context.WantedVideos.AnyAsync(Token));
+        Assert.False(await context.FavouriteSites.AnyAsync(Token));
+        var downloads = await context.Downloads.ToListAsync(Token);
+        Assert.Equal(DownloadState.Abandoned, downloads.Single(d => !d.OriginIsPerson).State);
+        Assert.Equal(DownloadState.Outstanding, downloads.Single(d => d.OriginIsPerson).State);
+    }
+
+    [Fact]
+    public async Task Unignoring_lifts_the_restriction_and_forgets_the_intent_it_refused()
+    {
+        var api = new FakePrdbApi().Answers("/ignored-sites/changes", Page(false, Stamp))
+            .Answers($"/ignored-sites/{Site}", "{}");
+        await using var db = await CreateAsync(api);
+        await RunAsync(db);
+        await using var scope = db.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        var preferences = scope.ServiceProvider.GetRequiredService<AccountPreferences>();
+        await preferences.StageWantedAsync(Video, Stamp.AddHours(1), Token);
+        Assert.True((await context.AccountPreferenceWrites.SingleAsync(Token)).Blocked);
+
+        Assert.True((await preferences.SetAsync(AccountPreferenceKind.IgnoredSite, Site, false, Token)).Updated);
+
+        Assert.False((await context.IgnoredSites.SingleAsync(Token)).Ignored);
+        Assert.False(await context.AccountPreferenceWrites.AnyAsync(Token));
+        Assert.False(await context.WantedVideos.AnyAsync(Token));
+        Assert.False(await context.FavouriteSites.AnyAsync(Token));
+    }
+
+    [Fact]
+    public async Task A_refused_ignore_changes_nothing_here()
+    {
+        var api = new FakePrdbApi().Refuses($"/ignored-sites/{Site}", System.Net.HttpStatusCode.ServiceUnavailable, "Unavailable");
+        await using var db = await CreateAsync(api);
+        await using var scope = db.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+
+        var verdict = await scope.ServiceProvider.GetRequiredService<AccountPreferences>()
+            .SetAsync(AccountPreferenceKind.IgnoredSite, Site, true, Token);
+
+        Assert.Equal(AccountPreferenceOutcome.Failed, verdict.Outcome);
+        Assert.False(await context.IgnoredSites.AnyAsync(Token));
+        Assert.True(await context.FavouriteSites.AnyAsync(Token));
+    }
+
+    [Fact]
+    public async Task What_prdb_says_next_wins_over_a_persons_act_whatever_this_machines_clock_says()
+    {
+        // The feed's stamps lie before the test's present, which is what a
+        // clock running ahead of prdb's looks like from here.
+        var api = new FakePrdbApi().Answers($"/ignored-sites/{Site}", "{}")
+            .Answers("/ignored-sites/changes", Page(true, Stamp));
+        await using var db = await CreateAsync(api);
+        await using (var scope = db.Scope())
+        {
+            await scope.ServiceProvider.GetRequiredService<AccountPreferences>()
+                .SetAsync(AccountPreferenceKind.IgnoredSite, Site, true, Token);
+        }
+
+        await RunAsync(db);
+
+        await using var after = db.Scope();
+        Assert.False((await after.ServiceProvider.GetRequiredService<FabDbContext>().IgnoredSites.SingleAsync(Token)).Ignored);
+    }
+
     private static async Task<TestDatabase> CreateAsync(FakePrdbApi api)
     {
         var db = await TestDatabase.CreateAsync(prdb: api, also: s => s.AddFabSync());

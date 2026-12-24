@@ -63,6 +63,10 @@ export function Chrome({ children }: { children: ReactNode }) {
     queryKey: ['review-queue-count'],
     queryFn: readReviewQueueCount,
     enabled: state.data?.nextStep === 'Complete',
+    // Files arrive for review while nobody is on the Review queue, and the
+    // badge is what says so. Nothing in the browser knows when to ask again.
+    refetchInterval: 10000,
+    refetchOnWindowFocus: true,
   })
   const location = useLocation()
   const inSettings = location.pathname === '/settings' || location.pathname.startsWith('/settings/')

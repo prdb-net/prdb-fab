@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Prdb.Fab.Infrastructure.Connections;
 using Prdb.Fab.Infrastructure.Persistence;
+using Prdb.Fab.Infrastructure.Sync;
 
 using Xunit;
 
@@ -79,6 +80,54 @@ public sealed class SitesAndActorsRouteTests
         Assert.True(load.Load.Active);
         Assert.Equal(0, prdb.Requests);
     }
+
+    [Fact]
+    public async Task An_ignored_site_is_listed_as_such_and_its_videos_are_offered_nowhere_else()
+    {
+        await using var application = new FabApplication()
+            .Answering(FabTransports.Prdb, new RefusesEverything());
+        using var client = await application.SignedInClientAsync();
+        var seeded = await SeedAsync(application);
+        Assert.Empty((await SitesAsync(client, "scope=ignored")).Sites);
+
+        await using (var scope = application.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IgnoredSites>().ApplyAsync(
+                seeded.SiteId, ignored: true, DateTimeOffset.UnixEpoch, TestContext.Current.CancellationToken);
+        }
+
+        var ignored = Assert.Single((await SitesAsync(client, "scope=ignored")).Sites);
+        Assert.Equal("Northline", ignored.Title);
+        Assert.True(ignored.Ignored);
+        Assert.Equal(2, (await SitesAsync(client, "scope=all")).Total);
+
+        // "First Light" is in the Library, so it is not a suggestion and stays.
+        // "Second Shift" is only offered on the Site's own page.
+        string[] offered = ["Harbour Lights", "First Light"];
+        var search = await client.GetFromJsonAsync<VideoPage>(
+            "/api/catalogue/videos?filter=All", TestContext.Current.CancellationToken);
+        var whatsNew = await client.GetFromJsonAsync<WhatsNewPage>(
+            "/api/catalogue/whats-new", TestContext.Current.CancellationToken);
+        Assert.Equal(offered, search!.Videos.Select(video => video.Title));
+        Assert.Equal(offered, whatsNew!.Videos.Select(video => video.Title));
+        Assert.Equal(2, whatsNew.Total);
+        Assert.Equal(2, whatsNew.NewCount);
+
+        var actor = await client.GetFromJsonAsync<ActorVideos>(
+            $"/api/catalogue/actors/{seeded.ActorId}", TestContext.Current.CancellationToken);
+        var actors = await client.GetFromJsonAsync<ActorPage>(
+            "/api/catalogue/actors", TestContext.Current.CancellationToken);
+        Assert.Equal("First Light", Assert.Single(actor!.Videos.Videos).Title);
+        Assert.Equal(1, Assert.Single(actors!.Actors).VideoCount);
+
+        var site = await client.GetFromJsonAsync<SiteVideos>(
+            $"/api/catalogue/sites/{seeded.SiteId}", TestContext.Current.CancellationToken);
+        Assert.Equal(2, site!.Videos.Total);
+    }
+
+    private static async Task<SitePage> SitesAsync(HttpClient client, string query) =>
+        (await client.GetFromJsonAsync<SitePage>(
+            $"/api/catalogue/sites?{query}", TestContext.Current.CancellationToken))!;
 
     [Fact]
     public async Task The_new_browse_routes_are_behind_the_password()
@@ -195,10 +244,11 @@ public sealed class SitesAndActorsRouteTests
     };
 
     private sealed record Seeded(Guid SiteId, Guid ActorId);
-    private sealed record SiteCard(Guid PrdbId, string Title, int VideoCount, int HeldVideoCount);
+    private sealed record SiteCard(Guid PrdbId, string Title, int VideoCount, int HeldVideoCount, bool Ignored);
     private sealed record ActorCard(Guid PrdbId, string Name, int VideoCount);
     private sealed record VideoCard(Guid PrdbId, string Title);
     private sealed record VideoPage(IReadOnlyList<VideoCard> Videos, int Page, int Total);
+    private sealed record WhatsNewPage(IReadOnlyList<VideoCard> Videos, int Total, int NewCount);
     private sealed record BrowseContext(Guid PrdbId, string Title);
     private sealed record SitePage(IReadOnlyList<SiteCard> Sites, int Page, int Total);
     private sealed record ActorPage(IReadOnlyList<ActorCard> Actors, int Page, int Total);

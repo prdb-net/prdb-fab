@@ -196,8 +196,8 @@ public sealed class BackupTests
 
         // The same roots put every one of them back where it came from, which
         // is what Restore will do with roots the user re-answers.
-        Assert.Equal("/downloads/A.Release.1080p/video.mkv", roots.Absolute(logged.PathBefore!));
-        Assert.Equal("/library/A Site/An Entry/video.mkv", roots.Absolute(logged.PathAfter!));
+        Assert.Equal(Path.Combine("/downloads", "A.Release.1080p", "video.mkv"), roots.Absolute(logged.PathBefore!));
+        Assert.Equal(Path.Combine("/library", "A Site", "An Entry", "video.mkv"), roots.Absolute(logged.PathAfter!));
     }
 
     /// <summary>

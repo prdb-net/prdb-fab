@@ -142,10 +142,22 @@ public sealed class PersonDownloadRouteTests
         var log = string.Join(
             '\n',
             Directory.GetFiles(Path.Combine(application.DataDirectory, "logs"), "*.log")
-                .Select(File.ReadAllText));
+                .Select(ReadWhileWritten));
         Assert.DoesNotContain(FakeSabnzbd.RightKey, log, StringComparison.Ordinal);
         Assert.DoesNotContain(NzbIndexer.Secret, log, StringComparison.Ordinal);
         Assert.DoesNotContain("/nzb?", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The application still has its log open. Windows wants to be told that
+    /// this is all right with the reader.
+    /// </summary>
+    private static string ReadWhileWritten(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(stream);
+
+        return reader.ReadToEnd();
     }
 
     [Fact]

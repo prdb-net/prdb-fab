@@ -5,6 +5,7 @@ export type IconName =
   | 'download'
   | 'external'
   | 'favourite'
+  | 'ignored'
   | 'library'
   | 'more'
   | 'releases'
@@ -18,6 +19,7 @@ const paths: Record<IconName, string> = {
   download: 'M12 3v12m-4-4 4 4 4-4M4 20h16',
   external: 'M14 4h6v6m0-6-9 9M18 13v6H5V6h6',
   favourite: 'M12 20S4 15.6 4 9.5A4.5 4.5 0 0 1 12 6.7a4.5 4.5 0 0 1 8 2.8C20 15.6 12 20 12 20Z',
+  ignored: 'M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17ZM6 6l12 12',
   library: 'M4 5h16v15H4V5Zm4 0v15m9-15v15M3 9h18',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   releases: 'M5 4h14v16H5V4Zm4 4h6m-6 4h6m-6 4h4',

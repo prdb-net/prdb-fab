@@ -57,10 +57,11 @@ public sealed class CatalogueBrowse(
     public async Task<WhatsNewPage> WhatsNewAsync(int page, CancellationToken cancellationToken)
     {
         var wanted = Paging.Wanted(page);
+        var offered = Offered(context.CatalogueVideos);
 
-        var total = await context.CatalogueVideos.CountAsync(cancellationToken);
+        var total = await offered.CountAsync(cancellationToken);
 
-        var videos = await context.CatalogueVideos
+        var videos = await offered
             // The order prdb publishes in, with the id breaking the tie so that
             // two requests for one page cannot answer with the same video in two
             // places (ADR 0036: a page has to be linkable, and a page whose
@@ -127,7 +128,7 @@ public sealed class CatalogueBrowse(
                 Started: true);
         }
 
-        var newest = await context.CatalogueVideos
+        var newest = await Offered(context.CatalogueVideos)
             .OrderByDescending(row => row.CreatedAtUtc)
             .ThenByDescending(row => row.Id)
             .Select(row => new { row.Id, row.CreatedAtUtc })
@@ -137,9 +138,29 @@ public sealed class CatalogueBrowse(
     }
 
     private Task<int> NewSinceAsync(DateTimeOffset at, long? videoId, CancellationToken cancellationToken) =>
-        context.CatalogueVideos.CountAsync(
+        Offered(context.CatalogueVideos).CountAsync(
             row => row.CreatedAtUtc > at || (row.CreatedAtUtc == at && row.Id > videoId),
             cancellationToken);
+
+    /// <summary>
+    /// The Videos a list that spans Sites offers: all of them but those of an
+    /// Ignored Site, which prdb hides from the account in the same way (ADR 0070).
+    /// </summary>
+    /// <remarks>
+    /// What the installation already has to do with stays. Ignoring a Site is
+    /// about what a person wants to be shown next, and a file in the Library or
+    /// a Download on its way is not a suggestion.
+    /// </remarks>
+    private IQueryable<CatalogueVideoRow> Offered(IQueryable<CatalogueVideoRow> query)
+    {
+        var ignored = IgnoredSites.LocalIds(context);
+
+        return query.Where(video => video.SiteId == null
+            || !ignored.Contains(video.SiteId.Value)
+            || context.VideoFiles.Any(file => file.LibraryEntryVideoId == video.PrdbId)
+            || context.Downloads.Any(download => download.VideoId == video.PrdbId
+                && (download.State == DownloadState.Outstanding || download.State == DownloadState.Completed)));
+    }
 
     public async Task ObserveWhatsNewAsync(
         long videoId,
@@ -236,7 +257,7 @@ public sealed class CatalogueBrowse(
         CancellationToken cancellationToken,
         bool favouritesOnly = false)
     {
-        var query = context.CatalogueVideos.AsNoTracking();
+        var query = Offered(context.CatalogueVideos.AsNoTracking());
         if (favouritesOnly)
         {
             // Filter the complete local population before counting and paging.
@@ -305,6 +326,12 @@ public sealed class CatalogueBrowse(
         if (scope == CatalogueScope.Favourites)
         {
             query = query.Where(row => context.FavouriteSites.Any(favourite => favourite.SiteId == row.Id));
+        }
+
+        if (scope == CatalogueScope.Ignored)
+        {
+            query = query.Where(row => context.IgnoredSites.Any(ignored =>
+                ignored.SitePrdbId == row.PrdbId && ignored.Ignored));
         }
 
         if (heldOnly)
@@ -376,6 +403,9 @@ public sealed class CatalogueBrowse(
                     && EF.Functions.Like(alias.Name, SearchPattern.Containing(search), SearchPattern.Escape)));
         }
 
+        // The number on the card is the number behind it, which leaves out what
+        // the Actor's own page leaves out.
+        var offered = Offered(context.CatalogueVideos);
         var total = await query.CountAsync(cancellationToken);
         var actors = await query
             .OrderByDescending(row => context.CatalogueVideoActors.Count(credit => credit.ActorId == row.Id))
@@ -386,7 +416,8 @@ public sealed class CatalogueBrowse(
             .Select(row => new ActorCard(
                 row.PrdbId,
                 row.Name,
-                context.CatalogueVideoActors.Count(credit => credit.ActorId == row.Id),
+                context.CatalogueVideoActors.Count(credit => credit.ActorId == row.Id
+                    && offered.Any(video => video.Id == credit.VideoId)),
                 context.FavouriteActors.Any(favourite => favourite.ActorId == row.Id),
                 row.ProfileImageUrl != null))
             .ToListAsync(cancellationToken);
@@ -517,7 +548,7 @@ public sealed class CatalogueBrowse(
 
         return new ActorVideos(
             actor with { Aliases = aliases, Bios = bios, Links = links },
-            await VideosAsync(videos, search, page, CatalogueVideoSort.ReleaseDateDescending, cancellationToken));
+            await VideosAsync(Offered(videos), search, page, CatalogueVideoSort.ReleaseDateDescending, cancellationToken));
     }
 
     /// <summary>
@@ -1077,6 +1108,9 @@ public enum CatalogueScope
 {
     Favourites,
     All,
+
+    /// <summary>The account's Ignored Sites (ADR 0070). No Actor is ever in it.</summary>
+    Ignored,
 }
 
 public sealed record SiteVideos(BrowseContext Site, VideoPage Videos);
