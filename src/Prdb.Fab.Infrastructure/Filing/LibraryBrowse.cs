@@ -1,13 +1,15 @@
 using Microsoft.EntityFrameworkCore;
 
 using Prdb.Fab.Core;
+using Prdb.Fab.Core.Acquisition;
 using Prdb.Fab.Core.Filing;
+using Prdb.Fab.Infrastructure.Acquisition;
 using Prdb.Fab.Infrastructure.Persistence;
 
 namespace Prdb.Fab.Infrastructure.Filing;
 
 /// <summary>The held-only Library grid and one Library Entry.</summary>
-public sealed class LibraryBrowse(FabDbContext context, OperationLogBrowse operations)
+public sealed class LibraryBrowse(FabDbContext context, OperationLogBrowse operations, DownloadProgress progress)
 {
     public const int APage = 48;
 
@@ -19,7 +21,8 @@ public sealed class LibraryBrowse(FabDbContext context, OperationLogBrowse opera
         int page,
         LibraryEntrySort sort = LibraryEntrySort.FiledAtDescending,
         bool? confirmed = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool inProgress = false)
     {
         var wanted = Paging.Wanted(page);
         var entries = context.LibraryEntries
@@ -30,6 +33,11 @@ public sealed class LibraryBrowse(FabDbContext context, OperationLogBrowse opera
                 video => video.PrdbId,
                 (entry, video) => new HeldRow { Entry = entry, Video = video });
 
+        if (inProgress)
+        {
+            var active = ActiveDownloads.ForCards(context);
+            entries = entries.Where(row => active.Any(download => download.VideoId == row.Entry.VideoId));
+        }
         if (!string.IsNullOrWhiteSpace(search))
         {
             var pattern = SearchPattern.Containing(search);
@@ -90,16 +98,17 @@ public sealed class LibraryBrowse(FabDbContext context, OperationLogBrowse opera
                     .ToList(),
             })
             .ToListAsync(cancellationToken);
-        var cards = rows.Select(row => new LibraryCard(
-            row.PrdbId,
-            row.ArtworkId,
-            row.Title,
-            row.Site,
-            row.ReleaseDate,
-            row.Files.Select(file => file.QualityLabel).Distinct().Order(VideoQuality.BestFirst).ToArray(),
-            row.Files.OrderBy(file => file.QualityLabel, VideoQuality.BestFirst).Select(file => file.RuntimeSeconds).FirstOrDefault(),
-            Sync.CatalogueAvailability.Notice(row.Available, row.MergedIntoId)))
-            .ToList();
+        var downloads = await ActiveDownloads.ForVideosAsync(context, progress, [.. rows.Select(row => row.PrdbId)], cancellationToken);
+        var cards = rows.Select(row =>
+        {
+            var download = downloads.GetValueOrDefault(row.PrdbId);
+            return new LibraryCard(
+                row.PrdbId, row.ArtworkId, row.Title, row.Site, row.ReleaseDate,
+                row.Files.Select(file => file.QualityLabel).Distinct().Order(VideoQuality.BestFirst).ToArray(),
+                row.Files.OrderBy(file => file.QualityLabel, VideoQuality.BestFirst).Select(file => file.RuntimeSeconds).FirstOrDefault(),
+                Sync.CatalogueAvailability.Notice(row.Available, row.MergedIntoId),
+                download?.Id, download?.State, download?.SubmissionState, download?.Percent, download?.Problem);
+        }).ToList();
 
         return new LibraryPage(
             cards,
@@ -283,7 +292,12 @@ public sealed record LibraryCard(
     DateOnly? ReleaseDate,
     IReadOnlyList<string> Qualities,
     long? RuntimeSeconds,
-    string? CatalogueNotice = null);
+    string? CatalogueNotice = null,
+    Guid? ActiveDownloadId = null,
+    DownloadState? ActiveDownloadState = null,
+    DownloadSubmissionState? ActiveSubmissionState = null,
+    int? DownloadPercent = null,
+    DownloadProblem? DownloadProblem = null);
 public sealed record LibraryPage(
     IReadOnlyList<LibraryCard> Entries,
     LibraryFilters Filters,

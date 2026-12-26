@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useParams } from 'react-router'
 
 import {
@@ -8,6 +8,7 @@ import {
   setFavouriteActor,
   type ActorVideos,
 } from '../api/client.ts'
+import { useGridQuery } from '../ui/gridQuery.ts'
 import { returnPage, withReturn } from '../ui/navigation.tsx'
 import { releasePath } from '../release/routes.ts'
 import { PageLoading } from '../shell/LoadingScreen.tsx'
@@ -16,12 +17,14 @@ import list from '../ui/List.module.css'
 import { ListPage, ListResults } from '../ui/ListPage.tsx'
 import { useListAddress } from '../ui/paging.ts'
 import { SearchField } from '../ui/SearchField.tsx'
-import { ContextPage, DirectoryCard, DirectoryEmpty, ScopeControl, VideoGrid, VideoPreview } from './ContextBrowse.tsx'
+import { ContextPage, DirectoryCard, DirectoryEmpty, ScopeControl, VideoResults } from './ContextBrowse.tsx'
 import styles from './ContextBrowse.module.css'
 import { CachedArtwork, CardGrid, CardGridLoading } from './Grid.tsx'
 import { PreferenceButton } from './PreferenceButton.tsx'
 import { actorKey, actorsKey } from './state.ts'
 import { SyncControl } from './SyncControl.tsx'
+import { filteredPath, gridFilter } from './videoChoices.ts'
+import { VideoFilters } from './VideoFilters.tsx'
 
 export function ActorsScreen() {
   const { id } = useParams()
@@ -30,13 +33,14 @@ export function ActorsScreen() {
 
 function ActorDirectory() {
   const location = useLocation()
-  const { parameters, page, change, goTo } = useListAddress()
+  const { parameters, change } = useListAddress()
   const search = parameters.get('search') ?? ''
   const scope = parameters.get('scope') === 'all' ? 'All' : 'Favourites'
-  const actors = useQuery({
-    queryKey: actorsKey(search, page, scope),
-    queryFn: () => listActors(search, page, scope),
-    placeholderData: (held) => held,
+  const filter = gridFilter(parameters)
+  const actors = useGridQuery({
+    queryKey: actorsKey(search, scope, filter),
+    read: (page, signal) => listActors(search, page, scope, filter, signal),
+    rows: (data) => data.actors,
   })
   const total = Number(actors.data?.total ?? 0)
 
@@ -50,19 +54,17 @@ function ActorDirectory() {
       <div className={list.controls}>
         <SearchField apply={(value) => change({ search: value })} label="Search Actors" value={search} />
         <ScopeControl choose={(value) => change({ scope: value === 'All' ? 'all' : null })} of="Actors" scope={scope} scopes={['Favourites', 'All']} />
+        <VideoFilters filter={filter} />
       </div>
       <ListResults
         empty={<DirectoryEmpty noun="Actor" scope={scope} showAll={() => change({ scope: 'all' })} />}
-        goTo={goTo}
         loading={<CardGridLoading portraits />}
         of="the Actors"
-        page={page}
-        paged={(data) => data}
         query={actors}
       >
-        {(data) => (
+        {(items) => (
           <CardGrid portraits>
-            {data.actors.map((actor) => (
+            {items.map((actor) => (
               <DirectoryCard
                 artworkPath={`/api/artwork/actors/${actor.prdbId}`}
                 facts={countVideos(actor.videoCount)}
@@ -70,7 +72,7 @@ function ActorDirectory() {
                 key={actor.prdbId}
                 releasesTo={releasePath({ actor: actor.prdbId }, location.pathname + location.search)}
                 title={actor.name}
-                to={withReturn(`/actors/${actor.prdbId}`, location.pathname + location.search)}
+                to={withReturn(filteredPath(`/actors/${actor.prdbId}`, filter), location.pathname + location.search)}
                 writeFavourite={(desired) => setFavouriteActor(actor.prdbId, desired)}
               />
             ))}
@@ -83,18 +85,22 @@ function ActorDirectory() {
 
 function ActorScreen({ id }: { id: string }) {
   const location = useLocation()
-  const { parameters, page, change, goTo } = useListAddress()
+  const { parameters, change } = useListAddress()
   const search = parameters.get('search') ?? ''
-  const answer = useQuery({
-    queryKey: actorKey(id, search, page),
-    queryFn: () => readActor(id, search, page),
-    placeholderData: (held) => held,
-    refetchInterval: (query) => query.state.data?.actor.videoLoad?.active ? 1500 : false,
+  const filter = gridFilter(parameters)
+  const answer = useGridQuery({
+    queryKey: actorKey(id, search, filter),
+    read: async (page, signal) => {
+      const { actor, videos } = await readActor(id, search, page, filter, signal)
+      return { actor, ...videos }
+    },
+    rows: (data) => data.videos,
+    refresh: (data) => data.actor.videoLoad?.active ? 1500 : false,
   })
 
   if (answer.isPending) return <PageLoading label="Loading this Actor" />
 
-  const actor = answer.data?.actor
+  const actor = answer.data?.first.actor
   return (
     <ContextPage
       back={returnPage(parameters.get('from')) ?? { to: '/actors', label: 'Actors' }}
@@ -104,23 +110,18 @@ function ActorScreen({ id }: { id: string }) {
         <PreferenceButton active={actor.favourite} write={(desired) => setFavouriteActor(actor.prdbId, desired)} />
       )}
       releasesTo={releasePath({ actor: id }, location.pathname + location.search)}
+      filter={filter}
       search={search}
       setSearch={(value) => change({ search: value })}
       title={actor?.title ?? 'Actor'}
-      total={Number(answer.data?.videos.total ?? 0)}
+      total={answer.data?.total ?? 0}
     >
-      <ListResults
-        empty={<strong>{search ? 'No videos match this search.' : 'No videos of this Actor are known here yet.'}</strong>}
-        goTo={goTo}
-        loading={<CardGridLoading />}
+      <VideoResults includeSite
+        keepCard={filter === 'Available'}
+        empty={<strong>{search || filter !== 'All' ? 'No videos match these filters.' : 'No videos of this Actor are known here yet.'}</strong>}
         of="this Actor"
-        page={page}
-        paged={(data) => data.videos}
         query={answer}
-      >
-        {(data) => <VideoGrid includeSite page={data.videos} />}
-      </ListResults>
-      <VideoPreview page={answer.data?.videos} />
+      />
     </ContextPage>
   )
 }

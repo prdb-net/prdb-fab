@@ -160,15 +160,19 @@ a.button { align-items: center; display: inline-flex; justify-content: center; }
 .pickerHeading label { font-weight: 700; }
 .pickerHeading div > span { color: var(--text-quiet); font-size: .8rem; }
 .videoSearch { max-width: 36rem; min-width: 0; width: 100%; }
+.pickerFilters { align-items: center; display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .5rem; }
 .pickerStatus { color: var(--text-quiet); font-size: .8rem; min-height: 1.3rem; padding-top: .35rem; }
-.pickerResults {
-  display: grid;
-  gap: .55rem;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.pickerScroll {
   margin-top: .45rem;
   max-height: 30rem;
   overflow-y: auto;
   padding: .1rem .35rem .1rem .1rem;
+}
+.pickerResults {
+  display: grid;
+  gap: .55rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: .55rem;
 }
 .candidate {
   align-items: center;
@@ -205,7 +209,6 @@ a.button { align-items: center; display: inline-flex; justify-content: center; }
 .candidateBody strong { overflow-wrap: anywhere; }
 .candidateBody > span { color: var(--text-quiet); font-size: .78rem; overflow-wrap: anywhere; }
 .candidateAction { color: var(--info-text); font-size: .76rem; font-weight: 650; }
-.pickerPager { align-items: center; display: flex; flex-wrap: wrap; gap: .75rem; justify-content: center; margin-top: .75rem; }
 .dangerButton { border-color: var(--bad-line); color: var(--bad-text); }
 .dangerButton:not(:disabled):hover { background: var(--bad-surface); }
 .confirmButton { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 700; }

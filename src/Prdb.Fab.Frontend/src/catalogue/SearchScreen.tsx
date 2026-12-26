@@ -1,21 +1,17 @@
-import { useQuery } from '@tanstack/react-query'
-
 import { listVideos, type CatalogueVideoFilter, type CatalogueVideoSort } from '../api/client.ts'
+import { useGridQuery } from '../ui/gridQuery.ts'
 import list from '../ui/List.module.css'
-import { ListPage, ListResults } from '../ui/ListPage.tsx'
+import { ListPage } from '../ui/ListPage.tsx'
 import { choice, useListAddress } from '../ui/paging.ts'
 import { SearchField } from '../ui/SearchField.tsx'
-import { VideoGrid, VideoPreview } from './ContextBrowse.tsx'
-import { CardGridLoading } from './Grid.tsx'
-import { filterLabels } from './videoChoices.ts'
+import { VideoResults } from './ContextBrowse.tsx'
+import { filterLabels, quickFilters } from './videoChoices.ts'
+import { VideoFilters } from './VideoFilters.tsx'
 
 const filters: readonly CatalogueVideoFilter[] = [
-  'All',
+  ...quickFilters,
   'DownloadReady',
   'NeedsSearch',
-  'Available',
-  'Outstanding',
-  'Held',
   'Wanted',
 ]
 
@@ -42,16 +38,16 @@ const sortLabels: Record<CatalogueVideoSort, string> = {
  * cannot be downloaded yet reads as one that does not exist.
  */
 export function SearchScreen() {
-  const { parameters, page, change, goTo } = useListAddress()
+  const { parameters, change } = useListAddress()
   const search = parameters.get('search') ?? ''
   const filter = choice(parameters.get('filter'), filters, 'All')
   const availableSorts = search ? (['Relevance', ...sorts] as const) : sorts
   const defaultSort = search ? 'Relevance' : 'ReleaseDateDescending'
   const sort = choice(parameters.get('sort'), availableSorts, defaultSort)
-  const videos = useQuery({
-    queryKey: ['catalogue', 'videos', search, filter, sort, page],
-    queryFn: () => listVideos(search, page, filter, sort),
-    placeholderData: (held) => held,
+  const videos = useGridQuery({
+    queryKey: ['catalogue', 'videos', search, filter, sort],
+    read: (page, signal) => listVideos(search, page, filter, sort, false, signal),
+    rows: (data) => data.videos,
   })
   const total = Number(videos.data?.total ?? 0)
 
@@ -69,15 +65,6 @@ export function SearchScreen() {
           value={search}
         />
         <select
-          aria-label="Show videos"
-          className={list.field}
-          name="filter"
-          onChange={(event) => change({ filter: event.target.value === 'All' ? null : event.target.value })}
-          value={filter}
-        >
-          {filters.map((value) => <option key={value} value={value}>{filterLabels[value]}</option>)}
-        </select>
-        <select
           aria-label="Sort videos"
           className={list.field}
           name="sort"
@@ -86,8 +73,10 @@ export function SearchScreen() {
         >
           {availableSorts.map((value) => <option key={value} value={value}>{sortLabels[value]}</option>)}
         </select>
+        <VideoFilters choices={filters} filter={filter} />
       </div>
-      <ListResults
+      <VideoResults includeSite
+        keepCard={filter === 'DownloadReady' || filter === 'Available'}
         empty={<>
           <strong>No videos found.</strong>
           <p>{filter === 'All'
@@ -97,16 +86,9 @@ export function SearchScreen() {
             <button className={list.button} onClick={() => change({ filter: null })} type="button">Show all videos</button>
           )}
         </>}
-        goTo={goTo}
-        loading={<CardGridLoading />}
         of="the Catalogue"
-        page={page}
-        paged={(data) => data}
         query={videos}
-      >
-        {(data) => <VideoGrid includeSite page={data} />}
-      </ListResults>
-      <VideoPreview page={videos.data} />
+      />
     </ListPage>
   )
 }

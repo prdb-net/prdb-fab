@@ -10,13 +10,16 @@ import {
   type PreviewImage,
   type SpriteTileView,
   type UserPreviewCard,
+  type VideoActivity,
   type VideoCard,
   type VideoPreview,
 } from '../api/client.ts'
 import { useDownloadFeedback } from '../download/DownloadFeedback.tsx'
 import { withReturn } from '../ui/navigation.tsx'
 import { SiteMetadataView, VideoDescription } from './SiteMetadata.tsx'
+import { downloadLabel } from './activity.ts'
 import { CardActions } from './CardActions.tsx'
+import { DownloadProblemLink } from './DownloadProblemLink.tsx'
 import { CachedArtwork } from './Grid.tsx'
 import { usePreview } from './preview.ts'
 import styles from './Preview.module.css'
@@ -32,9 +35,11 @@ import styles from './Preview.module.css'
 export function PreviewOverlay({
   videos,
   returnTo,
+  activity,
 }: {
   videos: readonly VideoCard[]
   returnTo: string
+  activity?: VideoActivity
 }) {
   const { open, openPreview, closePreview } = usePreview()
   const previousVideo = useRef<string | null>(null)
@@ -85,9 +90,10 @@ export function PreviewOverlay({
 
   return (
     <Preview
+      activity={activity}
       card={videos[at]}
       navigation={at >= 0 && videos.length > 1 && (
-        <div className={styles.navigation} role="group" aria-label="Videos on this page">
+        <div className={styles.navigation} role="group" aria-label="Loaded videos">
           <button type="button" className={styles.close} disabled={at === 0} onClick={() => step(-1)} aria-label="Previous video" title="Previous video (←)">←</button>
           <span aria-live="polite">{at + 1} of {videos.length}</span>
           <button type="button" className={styles.close} disabled={at === videos.length - 1} onClick={() => step(1)} aria-label="Next video" title="Next video (→)">→</button>
@@ -116,12 +122,14 @@ export function PreviewOverlay({
  * a phone it is the screen.
  */
 function Preview({
+  activity,
   navigation,
   prdbId,
   card,
   returnTo,
   onClose,
 }: {
+  activity?: VideoActivity
   prdbId: string
   /**
    * The card the grid already drew, where the grid has it. The sheet opens on
@@ -189,7 +197,9 @@ function Preview({
     }
   }, [onClose])
 
-  const video = preview.data?.video ?? card
+  // A shared Preview address can refer to a Video outside the loaded rows.
+  const source = card ?? preview.data?.video
+  const video = source && activity ? { ...source, ...activity } : source
   const title = video?.title ?? 'Video'
 
   return (
@@ -213,6 +223,7 @@ function Preview({
           <div className={styles.heading}>
             <h2 className={styles.title} id={titleId}>{title}</h2>
             {video && <p className={styles.facts}>{facts(video, preview.data)}</p>}
+            {video && <DownloadProblemLink problem={video.downloadProblem} returnTo={returnTo} title={video.title} />}
           </div>
           <button
             aria-label="Close preview"
@@ -822,15 +833,12 @@ function facts(video: VideoCard, preview?: VideoPreview): string {
   const held = video.heldQualities?.length
     ? `In Library · ${video.heldQualities.join(', ')}`
     : null
-  const downloading = video.activeDownloadId
-    ? video.activeDownloadState === 'Completed' ? 'Processing' : 'Downloading'
-    : null
 
   return [
     video.site,
     video.releaseDate,
     runtime(preview),
-    downloading,
+    downloadLabel(video),
     held,
     video.wanted ? 'Wanted' : null,
     video.catalogueNotice,

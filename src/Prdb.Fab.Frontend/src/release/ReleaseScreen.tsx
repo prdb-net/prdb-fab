@@ -22,6 +22,7 @@ import {
   type ManualSearchView,
   type ReleasePage,
 } from '../api/client.ts'
+import { cacheDownload } from '../catalogue/activity.ts'
 import { ConfirmationDialog } from '../ui/ConfirmationDialog.tsx'
 import styles from './ReleaseScreen.module.css'
 import { recorded, useDownloadFeedback } from '../download/DownloadFeedback.tsx'
@@ -581,6 +582,7 @@ function DownloadAction({
     },
     onSuccess: (answer) => {
       if ('state' in answer && recorded(answer.outcome)) {
+        cacheDownload(queryClient, videoId, answer)
         notify({ id: answer.downloadId, title, outcome: answer.outcome, from: location.pathname + location.search })
       }
       void queryClient.invalidateQueries({ queryKey: ['catalogue'] })

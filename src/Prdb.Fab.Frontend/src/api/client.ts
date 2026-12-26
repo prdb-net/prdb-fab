@@ -49,6 +49,7 @@ export type StatusCondition = Schema['StatusCondition']
 export type RunNowVerdict = Schema['RunNowVerdict']
 
 export type VideoCard = Schema['VideoCard']
+export type VideoActivity = Schema['VideoActivity']
 export type PreferredDownloadQuality = Schema['PreferredDownloadQuality']
 export type DownloadSettingsState = Schema['DownloadSettingsState']
 export type VideoPage = Schema['VideoPage']
@@ -425,8 +426,8 @@ export async function leavePublication(id: string): Promise<PublicationProgressS
  * the page is a query over what the sync routines have already written, which
  * is why a reload spends no request (ADR 0018).
  */
-export async function listWhatsNew(page: number): Promise<WhatsNewPage> {
-  return json<WhatsNewPage>(await fetch(`/api/catalogue/whats-new?page=${page}`))
+export async function listWhatsNew(page: number, signal?: AbortSignal): Promise<WhatsNewPage> {
+  return json<WhatsNewPage>(await fetch(`/api/catalogue/whats-new?page=${page}`, { signal }))
 }
 
 /** How much is new since What's New was last read whole. */
@@ -446,9 +447,10 @@ export async function listWanted(
   search: string,
   filter: CatalogueVideoFilter,
   sort: WantedVideoSort,
+  signal?: AbortSignal,
 ): Promise<WantedList> {
   return json<WantedList>(
-    await fetch(`/api/catalogue/wanted?${parameters({ page: String(page), search, filter, sort })}`),
+    await fetch(`/api/catalogue/wanted?${parameters({ page: String(page), search, filter, sort })}`, { signal }),
   )
 }
 
@@ -458,10 +460,17 @@ export async function listVideos(
   filter: CatalogueVideoFilter,
   sort: CatalogueVideoSort,
   favouritesOnly = false,
+  signal?: AbortSignal,
 ): Promise<VideoPage> {
   return json<VideoPage>(
-    await fetch(`/api/catalogue/videos?${parameters({ search, page: String(page), filter, sort, favouritesOnly: favouritesOnly ? 'true' : undefined })}`),
+    await fetch(`/api/catalogue/videos?${parameters({ search, page: String(page), filter, sort, favouritesOnly: favouritesOnly ? 'true' : undefined })}`, { signal }),
   )
+}
+
+export async function readVideoActivity(ids: string[], signal: AbortSignal): Promise<VideoActivity[]> {
+  const query = new URLSearchParams()
+  for (const id of ids) query.append('id', id)
+  return json<VideoActivity[]>(await fetch(`/api/catalogue/videos/activity?${query}`, { signal }))
 }
 
 /**
@@ -510,15 +519,16 @@ export async function listSites(
   search: string,
   page: number,
   scope: 'Favourites' | 'All' | 'Ignored',
-  held: boolean,
+  filter: CatalogueVideoFilter,
+  signal?: AbortSignal,
 ): Promise<SitePage> {
   return json<SitePage>(
     await fetch(`/api/catalogue/sites?${parameters({
       search,
       page: String(page),
       scope: scope.toLowerCase(),
-      held: held ? 'true' : '',
-    })}`),
+      filter,
+    })}`, { signal }),
   )
 }
 
@@ -526,15 +536,17 @@ export async function readSite(
   prdbId: string,
   search: string,
   page: number,
+  filter: CatalogueVideoFilter,
+  signal?: AbortSignal,
 ): Promise<SiteVideos> {
   return json<SiteVideos>(
-    await fetch(`/api/catalogue/sites/${segment(prdbId)}?${parameters({ search, page: String(page) })}`),
+    await fetch(`/api/catalogue/sites/${segment(prdbId)}?${parameters({ search, page: String(page), filter })}`, { signal }),
   )
 }
 
-export async function listActors(search: string, page: number, scope: 'Favourites' | 'All'): Promise<ActorPage> {
+export async function listActors(search: string, page: number, scope: 'Favourites' | 'All', filter: CatalogueVideoFilter, signal?: AbortSignal): Promise<ActorPage> {
   return json<ActorPage>(
-    await fetch(`/api/catalogue/actors?${parameters({ search, page: String(page), scope: scope.toLowerCase() })}`),
+    await fetch(`/api/catalogue/actors?${parameters({ search, page: String(page), scope: scope.toLowerCase(), filter })}`, { signal }),
   )
 }
 
@@ -577,9 +589,11 @@ export async function readActor(
   prdbId: string,
   search: string,
   page: number,
+  filter: CatalogueVideoFilter,
+  signal?: AbortSignal,
 ): Promise<ActorVideos> {
   return json<ActorVideos>(
-    await fetch(`/api/catalogue/actors/${segment(prdbId)}?${parameters({ search, page: String(page) })}`),
+    await fetch(`/api/catalogue/actors/${segment(prdbId)}?${parameters({ search, page: String(page), filter })}`, { signal }),
   )
 }
 
@@ -705,12 +719,14 @@ export async function resetDownloads(
 export async function readReviewQueue(filters: {
   group?: ReviewQueueGroup
   download?: string
+  file?: string
   page: number
 }): Promise<ReviewQueuePage> {
   return json<ReviewQueuePage>(
     await fetch(`/api/review-queue?${parameters({
       group: filters.group,
       download: filters.download,
+      file: filters.file,
       page: String(filters.page),
     })}`),
   )
@@ -771,19 +787,21 @@ export async function readLibrary(filters: {
   sort?: LibraryEntrySort
   page: number
   confirmed?: string
-}): Promise<LibraryPage> {
+  inProgress?: boolean
+}, signal?: AbortSignal): Promise<LibraryPage> {
   return json<LibraryPage>(
     await fetch(`/api/library?${parameters({
       search: filters.search,
       site: filters.site,
       actor: filters.actor,
       quality: filters.quality,
+      inProgress: filters.inProgress ? 'true' : undefined,
       sort: filters.sort,
       page: String(filters.page),
       // The status page's Gap links here with confirmed=no, so the address bar
       // carries the words rather than "true"/"false" (ADR 0036).
       confirmed: filters.confirmed === 'no' ? 'false' : filters.confirmed === 'yes' ? 'true' : undefined,
-    })}`),
+    })}`, { signal }),
   )
 }
 

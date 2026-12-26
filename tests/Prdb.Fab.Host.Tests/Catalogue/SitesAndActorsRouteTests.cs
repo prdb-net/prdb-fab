@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
+using Prdb.Fab.Core.Acquisition;
 using Prdb.Fab.Infrastructure.Connections;
 using Prdb.Fab.Infrastructure.Persistence;
 using Prdb.Fab.Infrastructure.Sync;
@@ -15,6 +16,47 @@ namespace Prdb.Fab.Host.Tests.Catalogue;
 /// <summary>The two catalogue-only browse surfaces deferred until Release discovery.</summary>
 public sealed class SitesAndActorsRouteTests
 {
+    [Theory]
+    [InlineData("Held", "First Light")]
+    [InlineData("Available", "Second Shift")]
+    [InlineData("Outstanding", "Second Shift")]
+    public async Task Directory_counts_and_detail_grids_use_the_same_video_filter(string filter, string title)
+    {
+        await using var application = new FabApplication();
+        using var client = await application.SignedInClientAsync();
+        var seeded = await SeedAsync(application);
+        var token = TestContext.Current.CancellationToken;
+        if (filter == "Outstanding")
+        {
+            await using var scope = application.Services.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            var video = await context.CatalogueVideos.SingleAsync(row => row.Title == title, token);
+            context.Downloads.Add(new DownloadRow
+            {
+                Id = Guid.CreateVersion7(),
+                VideoId = video.PrdbId,
+                IndexerId = Guid.NewGuid(),
+                DerivedReleaseId = "processing",
+                SubmittedName = title,
+                State = DownloadState.Completed,
+                OutstandingSince = video.CreatedAtUtc,
+                CreatedAt = video.CreatedAtUtc,
+            });
+            await context.SaveChangesAsync(token);
+        }
+
+        var sites = await client.GetFromJsonAsync<SitePage>($"/api/catalogue/sites?filter={filter}", token);
+        var site = await client.GetFromJsonAsync<SiteVideos>($"/api/catalogue/sites/{seeded.SiteId}?filter={filter}", token);
+        Assert.Equal(1, Assert.Single(sites!.Sites).VideoCount);
+        Assert.Equal(title, Assert.Single(site!.Videos.Videos).Title);
+        var actors = await client.GetFromJsonAsync<ActorPage>($"/api/catalogue/actors?filter={filter}", token);
+        var actor = await client.GetFromJsonAsync<ActorVideos>($"/api/catalogue/actors/{seeded.ActorId}?filter={filter}", token);
+        Assert.Equal(1, Assert.Single(actors!.Actors).VideoCount);
+        Assert.Equal(title, Assert.Single(actor!.Videos.Videos).Title);
+        var held = await client.GetFromJsonAsync<VideoPage>("/api/catalogue/videos?filter=Held", token);
+        Assert.Equal("First Light", Assert.Single(held!.Videos).Title);
+    }
+
     [Fact]
     public async Task Sites_and_actors_are_searched_locally_and_open_their_video_grids()
     {

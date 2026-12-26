@@ -1,16 +1,15 @@
-import { useQuery } from '@tanstack/react-query'
 import { useLocation, useParams } from 'react-router'
 
 import { listSites, readSite, setFavouriteSite } from '../api/client.ts'
+import { useGridQuery } from '../ui/gridQuery.ts'
 import { returnPage, withReturn } from '../ui/navigation.tsx'
 import { releasePath } from '../release/routes.ts'
 import { PageLoading } from '../shell/LoadingScreen.tsx'
-import { Icon } from '../ui/Icon.tsx'
 import list from '../ui/List.module.css'
 import { ListPage, ListResults } from '../ui/ListPage.tsx'
 import { useListAddress } from '../ui/paging.ts'
 import { SearchField } from '../ui/SearchField.tsx'
-import { ContextPage, DirectoryCard, DirectoryEmpty, ScopeControl, VideoGrid, VideoPreview } from './ContextBrowse.tsx'
+import { ContextPage, DirectoryCard, DirectoryEmpty, ScopeControl, VideoResults } from './ContextBrowse.tsx'
 import styles from './ContextBrowse.module.css'
 import { CardGrid, CardGridLoading } from './Grid.tsx'
 import { IgnoreSiteButton } from './IgnoreSite.tsx'
@@ -18,6 +17,8 @@ import { PreferenceButton } from './PreferenceButton.tsx'
 import { SiteMetadataView } from './SiteMetadata.tsx'
 import { siteKey, sitesKey } from './state.ts'
 import { SyncControl } from './SyncControl.tsx'
+import { filteredPath, gridFilter } from './videoChoices.ts'
+import { VideoFilters } from './VideoFilters.tsx'
 
 export function SitesScreen() {
   const { id } = useParams()
@@ -26,15 +27,15 @@ export function SitesScreen() {
 
 function SiteDirectory() {
   const location = useLocation()
-  const { parameters, page, change, goTo } = useListAddress()
+  const { parameters, change } = useListAddress()
   const search = parameters.get('search') ?? ''
   const asked = parameters.get('scope')
   const scope = asked === 'all' ? 'All' : asked === 'ignored' ? 'Ignored' : 'Favourites'
-  const heldOnly = parameters.get('held') === 'true'
-  const sites = useQuery({
-    queryKey: sitesKey(search, page, scope, heldOnly),
-    queryFn: () => listSites(search, page, scope, heldOnly),
-    placeholderData: (held) => held,
+  const filter = gridFilter(parameters)
+  const sites = useGridQuery({
+    queryKey: sitesKey(search, scope, filter),
+    read: (page, signal) => listSites(search, page, scope, filter, signal),
+    rows: (data) => data.sites,
   })
   const total = Number(sites.data?.total ?? 0)
 
@@ -53,41 +54,29 @@ function SiteDirectory() {
           scope={scope}
           scopes={['Favourites', 'All', 'Ignored']}
         />
-        <button
-          aria-pressed={heldOnly}
-          className={list.chip}
-          onClick={() => change({ held: heldOnly ? null : 'true' })}
-          title="Show only Sites with videos in the Library"
-          type="button"
-        >
-          <Icon name="library" />
-          In Library
-        </button>
+        <VideoFilters filter={filter} />
       </div>
       <ListResults
         empty={(
           <DirectoryEmpty
-            filtered={Boolean(search) || heldOnly}
+            filtered={Boolean(search) || filter !== 'All'}
             noun="Site"
             scope={scope}
             showAll={() => change({ scope: 'all' })}
           />
         )}
-        goTo={goTo}
         loading={<CardGridLoading />}
         of="the Sites"
-        page={page}
-        paged={(data) => data}
         query={sites}
       >
-        {(data) => (
+        {(items) => (
           <CardGrid>
-            {data.sites.map((site) => (
+            {items.map((site) => (
               <DirectoryCard
                 artworkPath={site.representativeVideoId ? `/api/artwork/${site.representativeVideoId}` : null}
                 facts={[
                   `${Number(site.videoCount).toLocaleString('en')} ${Number(site.videoCount) === 1 ? 'video' : 'videos'}`,
-                  Number(site.heldVideoCount) > 0 && `${Number(site.heldVideoCount).toLocaleString('en')} in Library`,
+                  filter !== 'Held' && Number(site.heldVideoCount) > 0 && `${Number(site.heldVideoCount).toLocaleString('en')} in Library`,
                   site.network,
                 ].filter(Boolean).join(' · ')}
                 favourite={site.favourite}
@@ -95,7 +84,7 @@ function SiteDirectory() {
                 note={site.ignored && scope !== 'Ignored' ? 'Ignored' : undefined}
                 releasesTo={releasePath({ site: site.prdbId }, location.pathname + location.search)}
                 title={site.title}
-                to={withReturn(`/sites/${site.prdbId}`, location.pathname + location.search)}
+                to={withReturn(filteredPath(`/sites/${site.prdbId}`, filter), location.pathname + location.search)}
                 unignore={site.ignored && <IgnoreSiteButton ignored site={site} />}
                 writeFavourite={(desired) => setFavouriteSite(site.prdbId, desired)}
               />
@@ -109,17 +98,21 @@ function SiteDirectory() {
 
 function SiteScreen({ id }: { id: string }) {
   const location = useLocation()
-  const { parameters, page, change, goTo } = useListAddress()
+  const { parameters, change } = useListAddress()
   const search = parameters.get('search') ?? ''
-  const answer = useQuery({
-    queryKey: siteKey(id, search, page),
-    queryFn: () => readSite(id, search, page),
-    placeholderData: (held) => held,
+  const filter = gridFilter(parameters)
+  const answer = useGridQuery({
+    queryKey: siteKey(id, search, filter),
+    read: async (page, signal) => {
+      const { site, videos } = await readSite(id, search, page, filter, signal)
+      return { site, ...videos }
+    },
+    rows: (data) => data.videos,
   })
 
   if (answer.isPending) return <PageLoading label="Loading this Site" />
 
-  const site = answer.data?.site
+  const site = answer.data?.first.site
   return (
     <ContextPage
       back={returnPage(parameters.get('from')) ?? { to: '/sites', label: 'Sites' }}
@@ -137,23 +130,18 @@ function SiteScreen({ id }: { id: string }) {
         <IgnoreSiteButton ignored={site.ignored} site={site} />
       </>}
       releasesTo={releasePath({ site: id }, location.pathname + location.search)}
+      filter={filter}
       search={search}
       setSearch={(value) => change({ search: value })}
       title={site?.title ?? 'Site'}
-      total={Number(answer.data?.videos.total ?? 0)}
+      total={answer.data?.total ?? 0}
     >
-      <ListResults
-        empty={<strong>{search ? 'No videos match this search.' : 'No videos of this Site are known here yet.'}</strong>}
-        goTo={goTo}
-        loading={<CardGridLoading />}
+      <VideoResults
+        keepCard={filter === 'Available'}
+        empty={<strong>{search || filter !== 'All' ? 'No videos match these filters.' : 'No videos of this Site are known here yet.'}</strong>}
         of="this Site"
-        page={page}
-        paged={(data) => data.videos}
         query={answer}
-      >
-        {(data) => <VideoGrid page={data.videos} />}
-      </ListResults>
-      <VideoPreview page={answer.data?.videos} />
+      />
     </ContextPage>
   )
 }

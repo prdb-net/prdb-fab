@@ -1,18 +1,17 @@
-import { useQuery } from '@tanstack/react-query'
-
 import { listWanted, type CatalogueVideoFilter, type WantedVideoSort } from '../api/client.ts'
 import { AutopilotPanel } from '../settings/AutopilotPanel.tsx'
+import { useGridQuery } from '../ui/gridQuery.ts'
 import list from '../ui/List.module.css'
-import { ListPage, ListResults } from '../ui/ListPage.tsx'
+import { ListPage } from '../ui/ListPage.tsx'
 import { choice, useListAddress } from '../ui/paging.ts'
 import { SearchField } from '../ui/SearchField.tsx'
-import { VideoGrid, VideoPreview } from './ContextBrowse.tsx'
-import { CardGridLoading } from './Grid.tsx'
+import { VideoResults } from './ContextBrowse.tsx'
 import { wantedKey } from './state.ts'
 import { SyncControl } from './SyncControl.tsx'
-import { filterLabels } from './videoChoices.ts'
+import { quickFilters } from './videoChoices.ts'
+import { VideoFilters } from './VideoFilters.tsx'
 
-const filters: readonly CatalogueVideoFilter[] = ['All', 'DownloadReady', 'NeedsSearch', 'Outstanding', 'Held']
+const filters: readonly CatalogueVideoFilter[] = [...quickFilters, 'DownloadReady', 'NeedsSearch']
 
 const sorts: readonly WantedVideoSort[] = [
   'WantedDescending',
@@ -44,14 +43,14 @@ const sortLabels: Record<WantedVideoSort, string> = {
  * account key to the browser.
  */
 export function WantedScreen() {
-  const { parameters, page, change, goTo } = useListAddress()
+  const { parameters, change } = useListAddress()
   const search = parameters.get('search') ?? ''
   const filter = choice(parameters.get('filter'), filters, 'All')
   const sort = choice(parameters.get('sort'), sorts, 'WantedDescending')
-  const wanted = useQuery({
-    queryKey: wantedKey(page, search, filter, sort),
-    queryFn: () => listWanted(page, search, filter, sort),
-    placeholderData: (held) => held,
+  const wanted = useGridQuery({
+    queryKey: wantedKey(search, filter, sort),
+    read: (page, signal) => listWanted(page, search, filter, sort, signal),
+    rows: (data) => data.videos,
   })
   const total = Number(wanted.data?.total ?? 0)
   const narrowed = Boolean(search) || filter !== 'All'
@@ -72,7 +71,7 @@ export function WantedScreen() {
     >
       <AutopilotPanel compact />
 
-      {wanted.data?.recentWindowFilling && (
+      {wanted.data?.first.recentWindowFilling && (
         <p className={list.progress}>
           Syncing prdb updates from the last 90 days. You can browse and download
           available Videos while the sync continues.
@@ -84,15 +83,6 @@ export function WantedScreen() {
         <div className={list.controls}>
           <SearchField apply={(value) => change({ search: value })} label="Search Wanted" value={search} />
           <select
-            aria-label="Show Wanted videos"
-            className={list.field}
-            name="filter"
-            onChange={(event) => change({ filter: event.target.value === 'All' ? null : event.target.value })}
-            value={filter}
-          >
-            {filters.map((value) => <option key={value} value={value}>{filterLabels[value]}</option>)}
-          </select>
-          <select
             aria-label="Sort Wanted videos"
             className={list.field}
             name="sort"
@@ -101,24 +91,19 @@ export function WantedScreen() {
           >
             {sorts.map((value) => <option key={value} value={value}>{sortLabels[value]}</option>)}
           </select>
+          <VideoFilters choices={filters} filter={filter} />
         </div>
       )}
 
-      <ListResults
+      <VideoResults includeSite
+        keepCard={filter === 'DownloadReady' || filter === 'Available'}
         empty={narrowed ? <>
           <strong>No Wanted videos match.</strong>
           <p><button className={list.button} onClick={() => change({ search: null, filter: null })} type="button">Clear filters</button></p>
-        </> : <EmptyList feedHasRun={wanted.data?.feedHasRun === true} />}
-        goTo={goTo}
-        loading={<CardGridLoading />}
+        </> : <EmptyList feedHasRun={wanted.data?.first.feedHasRun === true} />}
         of="the Wanted list"
-        page={page}
-        paged={(data) => data}
         query={wanted}
-      >
-        {(data) => <VideoGrid includeSite page={data} />}
-      </ListResults>
-      <VideoPreview page={wanted.data} />
+      />
     </ListPage>
   )
 }

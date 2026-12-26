@@ -14,6 +14,7 @@ using Prdb.Fab.Infrastructure.Connections;
 using Prdb.Fab.Infrastructure.Persistence;
 using Prdb.Fab.Infrastructure.ReleaseDiscovery;
 using Prdb.Fab.Infrastructure.Scheduling;
+using Prdb.Fab.Infrastructure.Sync;
 
 using Xunit;
 
@@ -343,6 +344,59 @@ public sealed class AcquisitionTests
         Assert.Null(row.Storage);
         Assert.Equal(0, row.ConsecutiveAbsences);
         Assert.Single(await context.Downloads.ToListAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Card_progress_uses_only_recent_valid_queue_values_for_the_observed_download()
+    {
+        var sabnzbd = new FollowingHandler();
+        await using var database = await FollowingDatabaseAsync(sabnzbd);
+        var seeded = await SeedAsync(database);
+        var token = TestContext.Current.CancellationToken;
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        var download = Download(database, seeded.VideoId, seeded.IndexerId, "Observed", "observed");
+        context.Downloads.Add(download);
+        await context.SaveChangesAsync(token);
+        var routine = scope.ServiceProvider.GetRequiredService<DownloadFollowingRoutine>();
+        async Task<VideoActivity> CardAsync()
+        {
+            await using var read = database.Scope();
+            return Assert.Single(await read.ServiceProvider.GetRequiredService<CatalogueBrowse>()
+                .ActivityAsync([seeded.VideoId], token));
+        }
+
+        foreach (var (value, expected) in new (string, int?)[]
+        {
+            ("\"0\"", 0), ("43.9", 43), ("100", 100), ("101", null), ("-1", null),
+            ("\"unknown\"", null), ("null", null), ("{}", null), ("\"61\"", 61),
+        })
+        {
+            sabnzbd.Queue = $$$"""
+                {"queue":{"paused":false,"slots":[
+                    {"nzo_id":"observed","filename":"Observed","status":"Downloading","percentage":{{{value}}}}
+                ]}}
+                """;
+            await routine.RunAsync(null, token);
+            var card = await CardAsync();
+            Assert.Equal(download.Id, card.ActiveDownloadId);
+            Assert.Equal(expected, card.DownloadPercent);
+        }
+        Assert.All(sabnzbd.Modes, mode => Assert.Equal("queue", mode));
+        database.Time.Advance(TimeSpan.FromSeconds(31));
+        Assert.Null((await CardAsync()).DownloadPercent);
+        await routine.RunAsync(null, token);
+        Assert.Equal(61, (await CardAsync()).DownloadPercent);
+
+        sabnzbd.Queue = """{"queue":{"paused":true,"slots":[]}}""";
+        await routine.RunAsync(null, token);
+        Assert.Null((await CardAsync()).DownloadPercent);
+        sabnzbd.Queue = """{"queue":{"paused":false,"slots":[]}}""";
+        sabnzbd.History = """{"history":{"slots":[{"nzo_id":"observed","status":"Completed","percentage":100}]}}""";
+        await routine.RunAsync(null, token);
+        var processing = await CardAsync();
+        Assert.Equal(DownloadState.Completed, processing.ActiveDownloadState);
+        Assert.Null(processing.DownloadPercent);
     }
 
     [Fact]
@@ -775,6 +829,8 @@ public sealed class AcquisitionTests
     {
         var database = await TestDatabase.CreateAsync(also: services =>
         {
+            services.AddScoped<FeedCursors>();
+            services.AddScoped<CatalogueBrowse>();
             services.AddHttpClient(FabTransports.Sabnzbd).ConfigurePrimaryHttpMessageHandler(() => sabnzbd);
             if (indexer is not null)
             {

@@ -79,6 +79,13 @@ public static class CatalogueEndpoints
             bool favouritesOnly = false) =>
             TypedResults.Ok(await browse.VideosAsync(search, page, filter, sort, cancellationToken, favouritesOnly)));
 
+        group.MapGet("/videos/activity", async Task<Results<Ok<IReadOnlyList<VideoActivity>>, BadRequest>> (
+            Guid[] id, CatalogueBrowse browse, CancellationToken cancellationToken) =>
+        {
+            if (id.Length is 0 or > 48) return TypedResults.BadRequest();
+            return TypedResults.Ok(await browse.ActivityAsync(id, cancellationToken));
+        });
+
         // One Video for a Preview (ADR 0060), from local rows only: a person
         // opening a sheet over a grid spends no prdb request, and the grid
         // underneath is neither re-read nor re-paged.
@@ -148,8 +155,9 @@ public static class CatalogueEndpoints
             string? search = null,
             int page = 1,
             string? scope = null,
-            bool held = false) =>
-            TypedResults.Ok(await browse.SitesAsync(search, page, SiteScopeOf(scope), held, cancellationToken)));
+            bool held = false,
+            CatalogueVideoFilter filter = CatalogueVideoFilter.All) =>
+            TypedResults.Ok(await browse.SitesAsync(search, page, SiteScopeOf(scope), held, cancellationToken, filter)));
 
         group.MapGet("/sites/{prdbId:guid}", ReadSiteAsync);
 
@@ -158,8 +166,9 @@ public static class CatalogueEndpoints
             CancellationToken cancellationToken,
             string? search = null,
             int page = 1,
-            string? scope = null) =>
-            TypedResults.Ok(await browse.ActorsAsync(search, page, ScopeOf(scope), cancellationToken)));
+            string? scope = null,
+            CatalogueVideoFilter filter = CatalogueVideoFilter.All) =>
+            TypedResults.Ok(await browse.ActorsAsync(search, page, ScopeOf(scope), cancellationToken, filter)));
 
         group.MapGet("/actors/{prdbId:guid}", ReadActorAsync);
         group.MapPost("/actors/{prdbId:guid}/latest-videos", async Task<Results<Ok<ActorVideoLoadStart>, NotFound>> (
@@ -207,9 +216,10 @@ public static class CatalogueEndpoints
         CatalogueBrowse browse,
         CancellationToken cancellationToken,
         string? search = null,
-        int page = 1)
+        int page = 1,
+        CatalogueVideoFilter filter = CatalogueVideoFilter.All)
     {
-        var answer = await browse.SiteAsync(prdbId, search, page, cancellationToken);
+        var answer = await browse.SiteAsync(prdbId, search, page, cancellationToken, filter);
         return answer is null ? TypedResults.NotFound() : TypedResults.Ok(answer);
     }
 
@@ -218,9 +228,10 @@ public static class CatalogueEndpoints
         CatalogueBrowse browse,
         CancellationToken cancellationToken,
         string? search = null,
-        int page = 1)
+        int page = 1,
+        CatalogueVideoFilter filter = CatalogueVideoFilter.All)
     {
-        var answer = await browse.ActorAsync(prdbId, search, page, cancellationToken);
+        var answer = await browse.ActorAsync(prdbId, search, page, cancellationToken, filter);
         return answer is null ? TypedResults.NotFound() : TypedResults.Ok(answer);
     }
 }

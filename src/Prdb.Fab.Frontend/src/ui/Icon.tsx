@@ -1,6 +1,7 @@
 import styles from './Icon.module.css'
 
 export type IconName =
+  | 'check'
   | 'delete'
   | 'download'
   | 'external'
@@ -15,6 +16,7 @@ export type IconName =
 
 /** What each icon draws. A heart is a Favourite and a bookmark is Wanted, everywhere. */
 const paths: Record<IconName, string> = {
+  check: 'M4 12l5 5L20 6',
   delete: 'M5 7h14M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v5m4-5v5',
   download: 'M12 3v12m-4-4 4 4 4-4M4 20h16',
   external: 'M14 4h6v6m0-6-9 9M18 13v6H5V6h6',

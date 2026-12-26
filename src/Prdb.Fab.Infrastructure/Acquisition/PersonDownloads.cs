@@ -42,8 +42,7 @@ public sealed class PersonDownloads(
             Guid.CreateVersion7(time.GetUtcNow()),
             videoId,
             next.Id,
-            requireFailedHistory: true,
-            automatic: false,
+            Request.Retry,
             cancellationToken);
     }
 
@@ -74,14 +73,15 @@ public sealed class PersonDownloads(
             downloadId,
             videoId,
             releaseId,
-            requireFailedHistory: false,
-            automatic: false,
+            Request.ExactRelease,
             cancellationToken);
 
     public async Task<DownloadVerdict?> DownloadBestAsync(
         Guid videoId,
         CancellationToken cancellationToken = default)
     {
+        if (await AlreadyAcquiredAsync(videoId, cancellationToken) is { } existing) return existing;
+
         var ranking = await rankings.ForVideoAsync(videoId, observeDecision: false, cancellationToken);
         if (ranking is null) return null;
         var preferred = await context.Installation
@@ -103,8 +103,7 @@ public sealed class PersonDownloads(
             Guid.CreateVersion7(time.GetUtcNow()),
             videoId,
             best.Id,
-            requireFailedHistory: false,
-            automatic: false,
+            Request.Card,
             cancellationToken);
     }
 
@@ -121,8 +120,7 @@ public sealed class PersonDownloads(
             downloadId,
             videoId,
             releaseId,
-            requireFailedHistory: false,
-            automatic: true,
+            Request.Automatic,
             cancellationToken);
 
     /// <summary>Resumes a manual reservation that crashed before SABnzbd was called.</summary>
@@ -234,14 +232,35 @@ public sealed class PersonDownloads(
             && row.IdentificationState == IdentificationState.Matched && row.Video!.PrdbId == download.VideoId
             && row.Title == download.SubmittedName);
 
+    // The card offers the first copy. A person can still choose an exact
+    // Release for another Quality, even while a Download is in progress.
+    private async Task<DownloadVerdict?> AlreadyAcquiredAsync(Guid videoId, CancellationToken cancellationToken)
+    {
+        var active = await ActiveDownloads.ForCards(context)
+            .Where(row => row.VideoId == videoId)
+            .OrderByDescending(row => row.CreatedAt)
+            .ThenByDescending(row => row.Id)
+            .Select(row => new { row.Id, row.State, row.SubmissionState })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (active is not null)
+            return new(DownloadOutcome.AlreadyDownloading, active.Id, active.State, null, null,
+                "A Download is already in progress for this Video.", active.SubmissionState);
+        if (await context.VideoFiles.AnyAsync(row => row.LibraryEntryVideoId == videoId, cancellationToken))
+            return new(DownloadOutcome.AlreadyHeld, Guid.Empty, null, null, null,
+                "This Video is already in the Library. Choose a specific Release for another version.");
+        return null;
+    }
+
+    private enum Request { Card, ExactRelease, Retry, Automatic }
+
     private async Task<DownloadVerdict?> DownloadCoreAsync(
         Guid downloadId,
         Guid videoId,
         long releaseId,
-        bool requireFailedHistory,
-        bool automatic,
+        Request request,
         CancellationToken cancellationToken)
     {
+        var automatic = request == Request.Automatic;
         if (await ExistingAsync(downloadId, cancellationToken) is { } existing)
         {
             return VerdictOf(existing);
@@ -342,7 +361,14 @@ public sealed class PersonDownloads(
                 return VerdictOf(raced);
             }
 
-            if (requireFailedHistory && await context.Downloads.AnyAsync(
+            // A second tab or Automation may have acted during the network reads.
+            if (request == Request.Card && await AlreadyAcquiredAsync(videoId, cancellationToken) is { } acquired)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return acquired;
+            }
+
+            if (request == Request.Retry && await context.Downloads.AnyAsync(
                     row => row.VideoId == videoId && row.State != DownloadState.Failed,
                     cancellationToken))
             {
@@ -455,7 +481,8 @@ public sealed class PersonDownloads(
                 download.State,
                 download.Cause,
                 download.NzoId,
-                "The submission has no SABnzbd answer and will not be repeated blindly.");
+                "The submission has no SABnzbd answer and will not be repeated blindly.",
+                DownloadSubmissionState.Unknown);
         }
 
         if (submission.NzoId is { Length: > 0 } nzoId)
@@ -514,28 +541,28 @@ public sealed class PersonDownloads(
             row.State,
             row.Cause,
             null,
-            "The manual Download is durably queued for SABnzbd submission."),
+            "The manual Download is durably queued for SABnzbd submission.", row.SubmissionState),
         { NzoId.Length: > 0 } => new(
             DownloadOutcome.Submitted,
             row.Id,
             row.State,
             row.Cause,
             row.NzoId,
-            "The Download was submitted to SABnzbd."),
+            "The Download was submitted to SABnzbd.", row.SubmissionState),
         { State: DownloadState.Failed, Cause: DownloadCause.Rejected } => new(
             DownloadOutcome.Rejected,
             row.Id,
             row.State,
             row.Cause,
             null,
-            "SABnzbd returned no nzo_id, so the Download is recorded as rejected."),
+            "SABnzbd returned no nzo_id, so the Download is recorded as rejected.", row.SubmissionState),
         _ => new(
             DownloadOutcome.SubmissionUnknown,
             row.Id,
             row.State,
             row.Cause,
             row.NzoId,
-            "The submission has no SABnzbd answer and will not be repeated blindly."),
+            "The submission has no SABnzbd answer and will not be repeated blindly.", row.SubmissionState),
     };
 }
 
@@ -558,6 +585,8 @@ public enum DownloadOutcome
     ReleaseNotEligible,
     NoReleasesLeft,
     RetryBudgetSpent,
+    AlreadyDownloading,
+    AlreadyHeld,
 }
 
 public sealed record DownloadPreview(
@@ -574,7 +603,8 @@ public sealed record DownloadVerdict(
     DownloadState? State,
     DownloadCause? Cause,
     string? NzoId,
-    string Detail)
+    string Detail,
+    DownloadSubmissionState? SubmissionState = null)
 {
     public static DownloadVerdict Planning(Guid id, DownloadPlanOutcome outcome, string detail) => new(
         Enum.Parse<DownloadOutcome>(outcome.ToString()), id, null, null, null, detail);

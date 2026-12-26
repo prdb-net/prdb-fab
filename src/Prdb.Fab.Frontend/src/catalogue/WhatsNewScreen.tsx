@@ -10,13 +10,18 @@ import {
   type VideoPage,
   type WhatsNewPage,
 } from '../api/client.ts'
+import { useGridQuery } from '../ui/gridQuery.ts'
+import { Icon } from '../ui/Icon.tsx'
 import list from '../ui/List.module.css'
-import { ListPage, ListResults } from '../ui/ListPage.tsx'
-import { useListAddress } from '../ui/paging.ts'
-import { VideoGrid, VideoPreview } from './ContextBrowse.tsx'
-import { CardGridLoading } from './Grid.tsx'
+import { ListPage } from '../ui/ListPage.tsx'
+import { choice, useListAddress } from '../ui/paging.ts'
+import { VideoResults } from './ContextBrowse.tsx'
 import { arrivalsKey, whatsNewKey } from './state.ts'
+import { quickFilters } from './videoChoices.ts'
+import { VideoFilters } from './VideoFilters.tsx'
 import styles from './WhatsNewScreen.module.css'
+
+const filters = [...quickFilters, 'DownloadReady'] as const
 
 /**
  * What's New, and the landing page. ADR 0013 calls it that and it is what the
@@ -29,31 +34,32 @@ import styles from './WhatsNewScreen.module.css'
  */
 export function WhatsNewScreen() {
   const cache = useQueryClient()
-  const { parameters, page, change, goTo } = useListAddress()
+  const { parameters, change } = useListAddress()
   const latest = parameters.get('order') === 'latest'
   const favourites = parameters.get('favourites') === 'true'
-  // Ready is the landing default; an explicit false keeps the broader view linkable.
-  const ready = parameters.get('ready') !== 'false'
-  const whole = !latest && !favourites && !ready
+  const filter = choice(parameters.get('filter'), filters, parameters.get('ready') === 'true' ? 'DownloadReady' : 'All')
+  const narrowed = favourites || filter !== 'All'
+  const whole = !latest && !narrowed
 
-  const videos = useQuery<VideoPage | WhatsNewPage>({
-    queryKey: whatsNewKey(page, latest, favourites, ready),
-    queryFn: () => whole
-      ? listWhatsNew(page)
-      : listVideos('', page, ready ? 'DownloadReady' : 'All', latest ? 'ReleaseDateDescending' : 'CreatedDescending', favourites),
-    placeholderData: (held) => held,
+  const videos = useGridQuery({
+    queryKey: whatsNewKey(latest, favourites, filter),
+    read: (page, signal): Promise<VideoPage | WhatsNewPage> => whole
+      ? listWhatsNew(page, signal)
+      : listVideos('', page, filter, latest ? 'ReleaseDateDescending' : 'CreatedDescending', favourites, signal),
+    rows: (data) => data.videos,
   })
   const total = Number(videos.data?.total ?? 0)
 
   // What is new is counted from the last time the whole list was looked at.
   // The other views leave Videos out, so they say the number and lead there.
   const arrivals = useQuery({ queryKey: arrivalsKey, queryFn: readWhatsNewArrivals, enabled: !whole })
-  const seen = videos.data && !videos.isPlaceholderData && 'newCount' in videos.data ? videos.data : null
+  const first = videos.data?.first
+  const seen = first && !videos.isPlaceholderData && 'newCount' in first ? first : null
   const newCount = Number((whole ? seen?.newCount : arrivals.data?.newCount) ?? 0)
 
   const start = !whole && arrivals.data && !arrivals.data.started ? arrivals.data : null
-  const videoId = whole && page === 1 ? seen?.checkpointVideoId : start?.newestVideoId
-  const createdAt = whole && page === 1 ? seen?.checkpointCreatedAt : start?.newestCreatedAt
+  const videoId = seen?.checkpointVideoId ?? start?.newestVideoId
+  const createdAt = seen?.checkpointCreatedAt ?? start?.newestCreatedAt
   useEffect(() => {
     if (videoId == null || !createdAt) return
     void observeWhatsNew(videoId, createdAt)
@@ -65,13 +71,13 @@ export function WhatsNewScreen() {
     <ListPage
       aside={newCount > 0 && (whole
         ? <span className={styles.arrivals}>{newCount.toLocaleString('en')} new across the Catalogue since your last visit</span>
-        : <Link className={styles.arrivals} title="Show every Video, newest first" to="/?ready=false">
+        : <Link className={styles.arrivals} title="Show every Video, newest first" to="/">
             {newCount.toLocaleString('en')} new across the Catalogue · View all
           </Link>)}
       busy={videos.isFetching}
       count={videos.data && !videos.isPlaceholderData && [
         total.toLocaleString('en'),
-        ready ? 'ready to download' : total === 1 ? 'video' : 'videos',
+        filter === 'DownloadReady' ? 'ready to download' : total === 1 ? 'video' : 'videos',
         favourites ? 'from Favourites' : '',
       ].filter(Boolean).join(' ')}
       title="What’s new"
@@ -95,15 +101,7 @@ export function WhatsNewScreen() {
             Latest releases
           </button>
         </div>
-        <div aria-label="Filters" className={list.chips} role="group">
-          <button
-            aria-pressed={ready}
-            className={list.chip}
-            onClick={() => change({ ready: ready ? 'false' : null })}
-            type="button"
-          >
-            Ready to download
-          </button>
+        <VideoFilters choices={filters} filter={filter}>
           <button
             aria-pressed={favourites}
             className={list.chip}
@@ -111,30 +109,24 @@ export function WhatsNewScreen() {
             title="Videos from your favourite Sites or Actors"
             type="button"
           >
-            Favourites
+            <Icon name="favourite" /> Favourites
           </button>
-        </div>
+        </VideoFilters>
       </div>
-      <ListResults
+      <VideoResults includeSite
+        keepCard={filter === 'DownloadReady' || filter === 'Available'}
         empty={<>
-          <strong>{favourites || ready ? 'No videos match these filters.' : 'Your Catalogue is on its way.'}</strong>
-          <p>{favourites || ready ? 'Try a broader view to see more videos.' : 'Videos appear here as prdb syncs in the background.'}</p>
-          {(favourites || ready) && (
-            <button className={list.button} onClick={() => change({ favourites: null, ready: 'false' })} type="button">
+          <strong>{narrowed ? 'No videos match these filters.' : 'Your Catalogue is on its way.'}</strong>
+          <p>{narrowed ? 'Try a broader view to see more videos.' : 'Videos appear here as prdb syncs in the background.'}</p>
+          {narrowed && (
+            <button className={list.button} onClick={() => change({ favourites: null, ready: null, filter: null })} type="button">
               Clear filters
             </button>
           )}
         </>}
-        goTo={goTo}
-        loading={<CardGridLoading />}
         of="the latest videos"
-        page={page}
-        paged={(data) => data}
         query={videos}
-      >
-        {(data) => <VideoGrid includeSite page={data} />}
-      </ListResults>
-      <VideoPreview page={videos.data} />
+      />
     </ListPage>
   )
 }

@@ -69,8 +69,9 @@ public static class FilingEndpoints
             CancellationToken cancellationToken,
             ReviewQueueGroup? group = null,
             Guid? download = null,
-            int page = 1) =>
-            TypedResults.Ok(await queue.ReadAsync(group, download, page, cancellationToken)));
+            int page = 1,
+            Guid? file = null) =>
+            TypedResults.Ok(await queue.ReadAsync(group, download, page, cancellationToken, file)));
         review.MapGet("/count", async (
             FabDbContext context,
             CancellationToken cancellationToken) =>
@@ -132,9 +133,10 @@ public static class FilingEndpoints
             string? quality = null,
             int page = 1,
             LibraryEntrySort sort = LibraryEntrySort.FiledAtDescending,
-            bool? confirmed = null) =>
+            bool? confirmed = null,
+            bool inProgress = false) =>
             TypedResults.Ok(await browse.ReadAsync(
-                search, site, actor, quality, page, sort, confirmed, cancellationToken)));
+                search, site, actor, quality, page, sort, confirmed, cancellationToken, inProgress)));
         libraryEntries.MapGet("/verification", async (LibraryVerificationRequests requests, CancellationToken cancellationToken) =>
             TypedResults.Ok(await requests.ReadAsync(cancellationToken)));
         libraryEntries.MapPost("/verification", async (LibraryVerificationRequest request, LibraryVerificationRequests requests, CancellationToken cancellationToken) =>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -410,7 +411,15 @@ public sealed class SabnzbdGateway(IHttpClientFactory clients, ILogger<SabnzbdGa
         null,
         null,
         null,
-        SabnzbdJobLocation.Queue);
+        SabnzbdJobLocation.Queue,
+        QueuePercent(slot.Percentage));
+
+    // This is a display hint. An absent or malformed value must never make
+    // the whole observation fail, or turn into a spurious zero.
+    private static int? QueuePercent(JsonElement value) =>
+        value.ValueKind is JsonValueKind.String or JsonValueKind.Number
+        && decimal.TryParse(value.ToString(), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var percent)
+        && percent is >= 0 and <= 100 ? (int)percent : null;
 
     private static SabnzbdJob HistoryJob(HistorySlot slot) => new(
         slot.NzoId ?? string.Empty,
@@ -435,7 +444,8 @@ public sealed class SabnzbdGateway(IHttpClientFactory clients, ILogger<SabnzbdGa
         [property: JsonPropertyName("nzo_id")] string? NzoId,
         [property: JsonPropertyName("filename")] string? Filename,
         [property: JsonPropertyName("status")] string? Status,
-        [property: JsonPropertyName("labels")] string[]? Labels);
+        [property: JsonPropertyName("labels")] string[]? Labels,
+        [property: JsonPropertyName("percentage")] JsonElement Percentage);
 
     private sealed record HistoryEnvelope(
         [property: JsonPropertyName("history")] HistoryBody? History);
@@ -490,7 +500,8 @@ public sealed record SabnzbdJob(
     string? FailMessage,
     string? StageLog,
     string? Storage,
-    SabnzbdJobLocation Location);
+    SabnzbdJobLocation Location,
+    int? Percentage = null);
 
 public sealed record SabnzbdObservation(
     SabnzbdConnectionOutcome Outcome,

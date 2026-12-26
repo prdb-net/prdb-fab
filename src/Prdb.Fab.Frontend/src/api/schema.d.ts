@@ -91,7 +91,7 @@ export interface components {
       id: string
       name: string
     }
-    ArrivingFileReason: "IdenticalFile" | "UnreadableQuality" | "Unidentified" | "Duplicate" | "EntryMissing"
+    ArrivingFileReason: "IdenticalFile" | "UnreadableQuality" | "Unidentified" | "Duplicate" | "EntryMissing" | null
     AutomationCapRequest: {
       automaticDownloadCap: number | string
     }
@@ -401,7 +401,7 @@ export interface components {
       kind: components["schemas"]["DownloadOrigin"]
       rules: components["schemas"]["DownloadOriginRuleView"][]
     }
-    DownloadOutcome: "Pending" | "Submitted" | "Rejected" | "SubmissionUnknown" | "ConnectionProblem" | "IndexerProblem" | "ReleaseNotEligible" | "NoReleasesLeft" | "RetryBudgetSpent"
+    DownloadOutcome: "Pending" | "Submitted" | "Rejected" | "SubmissionUnknown" | "ConnectionProblem" | "IndexerProblem" | "ReleaseNotEligible" | "NoReleasesLeft" | "RetryBudgetSpent" | "AlreadyDownloading" | "AlreadyHeld"
     DownloadPage: {
       downloads: components["schemas"]["DownloadViewRow"][]
       indexers: components["schemas"]["DownloadIndexer"][]
@@ -421,6 +421,12 @@ export interface components {
     }
     DownloadPreviewRequest: {
       videoId: string
+    }
+    DownloadProblem: {
+      downloadId: null | string
+      cause: null | components["schemas"]["DownloadCause"]
+      reviewEntryId: null | string
+      reason: null | components["schemas"]["ArrivingFileReason"]
     }
     DownloadRequest: {
       downloadId: string
@@ -478,7 +484,7 @@ export interface components {
       failed: number | string
       abandoned: number | string
     }
-    DownloadSubmissionState: "Submitted" | "Pending" | "Submitting" | "Unknown"
+    DownloadSubmissionState: "Submitted" | "Pending" | "Submitting" | "Unknown" | null
     DownloadVerdict: {
       outcome: components["schemas"]["DownloadOutcome"]
       downloadId: string
@@ -486,6 +492,7 @@ export interface components {
       cause: null | components["schemas"]["DownloadCause"]
       nzoId: null | string
       detail: string
+      submissionState?: null | components["schemas"]["DownloadSubmissionState"]
     }
     DownloadViewRow: {
       id: string
@@ -600,6 +607,11 @@ export interface components {
       qualities: string[]
       runtimeSeconds: null | number | string
       catalogueNotice?: null | string
+      activeDownloadId?: null | string
+      activeDownloadState?: null | components["schemas"]["DownloadState"]
+      activeSubmissionState?: null | components["schemas"]["DownloadSubmissionState"]
+      downloadPercent?: null | number | string
+      downloadProblem?: null | components["schemas"]["DownloadProblem"]
     }
     LibraryEntry: {
       id: string
@@ -1302,6 +1314,18 @@ export interface components {
       heldQualities: string[]
       siteIgnored: boolean
     }
+    VideoActivity: {
+      prdbId: string
+      wanted: boolean
+      wantedSyncPending: boolean
+      wantedSyncFailure: null | string
+      heldQualities: string[]
+      activeDownloadId: null | string
+      activeDownloadState: null | components["schemas"]["DownloadState"]
+      activeSubmissionState: null | components["schemas"]["DownloadSubmissionState"]
+      downloadPercent: null | number | string
+      downloadProblem: null | components["schemas"]["DownloadProblem"]
+    }
     VideoAvailability: "Ready" | "ReleasesNeedInspection" | "NoIdentifiedRelease"
     VideoCard: {
       id: number | string
@@ -1322,6 +1346,9 @@ export interface components {
       siteIgnored: boolean
       catalogueNotice?: null | string
       durationMs?: null | number | string
+      activeSubmissionState?: null | components["schemas"]["DownloadSubmissionState"]
+      downloadPercent?: null | number | string
+      downloadProblem?: null | components["schemas"]["DownloadProblem"]
     }
     VideoChangeProgress: {
       baselineCompletedAt: null | string

@@ -13,6 +13,7 @@ namespace Prdb.Fab.Infrastructure.Acquisition;
 public sealed class DownloadFollowingRoutine(
     FabDbContext context,
     SabnzbdGateway sabnzbd,
+    DownloadProgress progress,
     PersonDownloads personDownloads) : IRoutine
 {
     public const string RoutineName = "Download following";
@@ -37,6 +38,7 @@ public sealed class DownloadFollowingRoutine(
             .ToListAsync(cancellationToken);
 
         var handled = 0;
+        var percentages = new Dictionary<Guid, int>();
         if (outstanding.Count > 0)
         {
             var installation = await context.Installation.AsNoTracking().Select(row => new
@@ -47,6 +49,7 @@ public sealed class DownloadFollowingRoutine(
 
             if (installation.SabnzbdUrl is null || installation.SabnzbdApiKey is null)
             {
+                progress.Replace([]);
                 return RunResult.Failed("SABnzbd is not configured, so Downloads awaiting its details cannot be followed.");
             }
 
@@ -66,11 +69,13 @@ public sealed class DownloadFollowingRoutine(
             // the installation. Neither is evidence about any release.
             if (observation.Outcome != SabnzbdConnectionOutcome.Saved)
             {
+                progress.Replace([]);
                 return RunResult.Failed("SABnzbd did not answer the Download following poll.");
             }
 
             if (observation.Paused)
             {
+                progress.Replace([]);
                 return RunResult.Failed("SABnzbd is paused; no Download state was changed.");
             }
 
@@ -120,11 +125,18 @@ public sealed class DownloadFollowingRoutine(
                 var found = DownloadFollowing.Found(SignalOf(job));
                 if (await UpdateOutstandingAsync(download, found, job, cancellationToken) > 0)
                 {
+                    if (found.State == DownloadState.Outstanding
+                        && job is { Location: SabnzbdJobLocation.Queue, Percentage: { } percent })
+                    {
+                        percentages[download.Id] = percent;
+                    }
                     await QueueAutomaticRetryAsync(download, found, cancellationToken);
                     handled++;
                 }
             }
         }
+
+        progress.Replace(percentages);
 
         var retryBudget = await context.Installation
             .Select(row => row.RetryBudget)

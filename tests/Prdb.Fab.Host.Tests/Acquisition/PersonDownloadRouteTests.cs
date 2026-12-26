@@ -22,7 +22,7 @@ namespace Prdb.Fab.Host.Tests.Acquisition;
 public sealed class PersonDownloadRouteTests
 {
     [Fact]
-    public async Task The_catalogue_action_submits_the_preferred_quality_or_the_next_lower_one()
+    public async Task The_card_submits_the_preferred_quality_or_the_next_lower_one_only_once()
     {
         var sabnzbd = new FakeSabnzbd();
         await using var application = Application(new NzbIndexer(), sabnzbd);
@@ -66,6 +66,96 @@ public sealed class PersonDownloadRouteTests
         response.EnsureSuccessStatusCode();
 
         Assert.Equal("A.Video.720p", sabnzbd.LastAddFileName);
+        var first = await response.Content.ReadFromJsonAsync<Verdict>(TestContext.Current.CancellationToken);
+        // A stale card in another tab must not silently take the remaining 2160p Release.
+        var again = await PostAsync<Verdict>(client, $"/api/catalogue/videos/{seeded.VideoId}/download-best", new { });
+        Assert.Equal("AlreadyDownloading", again.Outcome);
+        Assert.Equal(first!.DownloadId, again.DownloadId);
+        Assert.Equal(1, sabnzbd.Modes.Count(mode => mode == "addfile"));
+        Assert.Equal("Ready", (await PreviewAsync(client, seeded)).Outcome);
+    }
+
+    [Fact]
+    public async Task A_Download_reserved_during_the_indexer_read_wins_even_if_its_submission_is_unconfirmed()
+    {
+        var indexer = new NzbIndexer();
+        var sabnzbd = new FakeSabnzbd();
+        await using var application = Application(indexer, sabnzbd);
+        using var client = await application.SignedInClientAsync();
+        var seeded = await SeedAsync(application);
+        var existingId = Guid.CreateVersion7();
+        indexer.BeforeAnswer = async () =>
+        {
+            await using var scope = application.Services.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            var now = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow();
+            context.Downloads.Add(new DownloadRow
+            {
+                Id = existingId,
+                VideoId = seeded.VideoId,
+                IndexerId = await context.Indexers.Select(row => row.Id).SingleAsync(TestContext.Current.CancellationToken),
+                DerivedReleaseId = "another-release",
+                SubmittedName = "Another.Release",
+                State = DownloadState.Outstanding,
+                SubmissionState = DownloadSubmissionState.Unknown,
+                OutstandingSince = now,
+                CreatedAt = now,
+            });
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        };
+
+        var answer = await PostAsync<Verdict>(client, $"/api/catalogue/videos/{seeded.VideoId}/download-best", new { });
+        Assert.Equal("AlreadyDownloading", answer.Outcome);
+        Assert.Equal(existingId, answer.DownloadId);
+        Assert.Equal("Unknown", answer.SubmissionState);
+        Assert.DoesNotContain("addfile", sabnzbd.Modes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_card_checks_what_is_held_before_network_work_and_again_before_reserving(bool filedDuringRead)
+    {
+        var indexer = new NzbIndexer();
+        var sabnzbd = new FakeSabnzbd();
+        await using var application = Application(indexer, sabnzbd);
+        using var client = await application.SignedInClientAsync();
+        var seeded = await SeedAsync(application);
+
+        async Task FileAsync()
+        {
+            await using var scope = application.Services.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            context.LibraryEntries.Add(new LibraryEntryRow
+            {
+                VideoId = seeded.VideoId,
+                EntryDirectory = "/library/held",
+                FiledAt = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow(),
+            });
+            context.VideoFiles.Add(new VideoFileRow
+            {
+                Id = Guid.CreateVersion7(),
+                LibraryEntryVideoId = seeded.VideoId,
+                FiledPath = "/library/held/video.mkv",
+                QualityLabel = "720p",
+            });
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        if (filedDuringRead) indexer.BeforeAnswer = FileAsync;
+        else await FileAsync();
+
+        var verdict = await PostAsync<Verdict>(client, $"/api/catalogue/videos/{seeded.VideoId}/download-best", new { });
+        Assert.Equal("AlreadyHeld", verdict.Outcome);
+        Assert.Equal(filedDuringRead ? 1 : 0, indexer.Requests);
+        Assert.DoesNotContain("addfile", sabnzbd.Modes);
+
+        // A deliberate exact choice for another Quality remains available.
+        indexer.BeforeAnswer = null;
+        var preview = await PreviewAsync(client, seeded);
+        var exact = await PostAsync<Verdict>(client, $"/api/releases/{seeded.ReleaseId}/download",
+            new { downloadId = preview.DownloadId!.Value, videoId = seeded.VideoId });
+        Assert.Equal("Submitted", exact.Outcome);
         Assert.Equal(1, sabnzbd.Modes.Count(mode => mode == "addfile"));
     }
 
@@ -471,7 +561,8 @@ public sealed class PersonDownloadRouteTests
     private sealed record Seeded(Guid VideoId, long ReleaseId);
     private sealed record Choice(long Id);
     private sealed record Preview(string Outcome, Guid? DownloadId, Choice Release);
-    private sealed record Verdict(string Outcome, Guid DownloadId, string? State, string? Cause, string? NzoId, string Detail);
+    private sealed record Verdict(string Outcome, Guid DownloadId, string? State, string? Cause,
+        string? NzoId, string Detail, string? SubmissionState);
 
     private sealed class NzbIndexer : HttpMessageHandler
     {
@@ -484,16 +575,19 @@ public sealed class PersonDownloadRouteTests
 
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
 
-        protected override Task<HttpResponseMessage> SendAsync(
+        public Func<Task>? BeforeAnswer { get; set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
             Requests++;
             LastRequest = request.RequestUri;
-            return Task.FromResult(new HttpResponseMessage(Status)
+            if (BeforeAnswer is not null) await BeforeAnswer();
+            return new HttpResponseMessage(Status)
             {
                 Content = new StringContent(Nzb, Encoding.UTF8, "application/x-nzb"),
-            });
+            };
         }
     }
 

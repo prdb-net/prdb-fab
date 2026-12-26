@@ -1,5 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import { downloadBest, setWanted, type VideoCard } from '../api/client.ts'
@@ -7,6 +7,7 @@ import { videoReleasePath } from '../release/routes.ts'
 import { recorded, useDownloadFeedback } from '../download/DownloadFeedback.tsx'
 import { withReturn } from '../ui/navigation.tsx'
 import { Icon } from '../ui/Icon.tsx'
+import { activityKey, cacheDownload, StartedDownload } from './activity.ts'
 import { IgnoreSiteDialog } from './IgnoreSite.tsx'
 import { PreferenceProblem } from './PreferenceButton.tsx'
 import { prdbVideoUrl } from './prdb.ts'
@@ -35,21 +36,37 @@ export function CardActions({
 }) {
   const cache = useQueryClient()
   const { notify } = useDownloadFeedback()
+  const { keepCard, remember } = useContext(StartedDownload)
+  const mutationKey = ['download-best', video.prdbId]
+  const starting = useIsMutating({ mutationKey }) > 0
   const [ignoring, setIgnoring] = useState(false)
   const download = useMutation({
+    mutationKey,
     mutationFn: () => downloadBest(video.prdbId),
-    onSuccess: async ({ outcome, downloadId }) => {
+    onSuccess: (answer) => {
+      const { outcome, downloadId } = answer
       if (recorded(outcome)) notify({ id: downloadId, title: video.title, outcome, from: returnTo })
+      if (recorded(outcome) || outcome === 'AlreadyDownloading') {
+        remember({ ...video, ...cacheDownload(cache, video.prdbId, answer) })
+      }
+    },
+    onSettled: async (answer) => {
+      // Only a filter which loses this row must rebuild its offsets. The
+      // visible cards get their current badges and Wanted marks in one read.
+      const refresh = keepCard || !answer || (!recorded(answer.outcome) && answer.outcome !== 'AlreadyDownloading')
       await Promise.all([
+        cache.invalidateQueries({ queryKey: activityKey }),
         cache.invalidateQueries({ queryKey: ['dashboard'] }),
-        cache.invalidateQueries({ queryKey: ['catalogue'] }),
+        refresh
+          ? cache.invalidateQueries({ queryKey: ['catalogue'] })
+          : cache.invalidateQueries({ queryKey: ['catalogue'], type: 'inactive', refetchType: 'none' }),
         cache.invalidateQueries({ queryKey: ['downloads'] }),
         cache.invalidateQueries({ queryKey: ['releases'] }),
       ])
     },
   })
   const verdict = download.data
-  const refused = verdict && !recorded(verdict.outcome)
+  const refused = verdict && !recorded(verdict.outcome) && verdict.outcome !== 'AlreadyDownloading'
   const problem = download.error?.message ?? (refused ? verdict.detail : null)
   const releases = videoReleasePath(video.prdbId, returnTo)
   const held = Boolean(video.heldQualities?.length)
@@ -61,15 +78,15 @@ export function CardActions({
       <div className={styles.actions}>
         {canDownload ? (
           <button
-            aria-busy={download.isPending}
+            aria-busy={starting}
             aria-label={`Download the preferred available Quality of ${video.title}`}
             className={`${styles.primary} ${styles.download}`}
-            disabled={download.isPending}
+            disabled={starting}
             onClick={() => download.mutate()}
             type="button"
           >
             <Icon name="download" />
-            <span>{download.isPending ? 'Starting…' : 'Download'}</span>
+            <span>{starting ? 'Starting…' : 'Download'}</span>
           </button>
         ) : (
           <Link aria-label={`${destination.label}: ${video.title}`} className={styles.primary} to={destination.to}>
@@ -111,10 +128,10 @@ export function CardActions({
         />
       )}
 
-      {problem && (
+      {problem && canDownload && (
         <span className={styles.error} role="alert">
           {problem}{' '}
-          <button disabled={download.isPending} onClick={() => download.mutate()} type="button">Retry</button>
+          {verdict?.outcome !== 'AlreadyHeld' && <button disabled={starting} onClick={() => download.mutate()} type="button">Retry</button>}
         </span>
       )}
     </div>

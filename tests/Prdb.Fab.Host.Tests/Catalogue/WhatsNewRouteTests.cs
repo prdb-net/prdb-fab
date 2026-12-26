@@ -8,6 +8,7 @@ using Prdb.Fab.Infrastructure.Connections;
 using Prdb.Fab.Infrastructure.Persistence;
 using Prdb.Fab.Core.Acquisition;
 using Prdb.Fab.Core.Connections;
+using Prdb.Fab.Core.Filing;
 using Prdb.Fab.Core.ReleaseDiscovery;
 
 using Xunit;
@@ -194,6 +195,7 @@ public sealed class WhatsNewRouteTests
                 DerivedReleaseId = "held",
                 SubmittedName = "held",
                 State = DownloadState.Outstanding,
+                SubmissionState = DownloadSubmissionState.Unknown,
                 OutstandingSince = Noon,
                 OriginIsPerson = true,
                 CreatedAt = Noon,
@@ -234,10 +236,171 @@ public sealed class WhatsNewRouteTests
         Assert.True(cards["Held"].Outstanding);
         Assert.Equal(outstandingDownloadId, cards["Held"].ActiveDownloadId);
         Assert.Equal("Outstanding", cards["Held"].ActiveDownloadState);
+        Assert.Equal("Unknown", cards["Held"].ActiveSubmissionState);
         Assert.Equal(["1080p"], cards["Held"].HeldQualities);
         Assert.False(cards["Processing"].Outstanding);
         Assert.Equal(processingDownloadId, cards["Processing"].ActiveDownloadId);
         Assert.Equal("Completed", cards["Processing"].ActiveDownloadState);
+
+        var heldId = cards["Held"].PrdbId;
+        var processingId = cards["Processing"].PrdbId;
+        var activity = await client.GetFromJsonAsync<Activity[]>(
+            $"/api/catalogue/videos/activity?id={heldId}&id={processingId}&id={heldId}",
+            TestContext.Current.CancellationToken);
+        Assert.Collection(activity!,
+            held =>
+            {
+                Assert.Equal(heldId, held.PrdbId);
+                Assert.True(held.Wanted);
+                Assert.Equal(outstandingDownloadId, held.ActiveDownloadId);
+                Assert.Equal("Unknown", held.ActiveSubmissionState);
+                Assert.Equal(["1080p"], held.HeldQualities);
+            },
+            processing => Assert.Equal("Completed", processing.ActiveDownloadState));
+
+        var library = await client.GetFromJsonAsync<Library>("/api/library", TestContext.Current.CancellationToken);
+        Assert.Equal(outstandingDownloadId, Assert.Single(library!.Entries).ActiveDownloadId);
+        var upgrades = await client.GetFromJsonAsync<Library>("/api/library?inProgress=true", TestContext.Current.CancellationToken);
+        Assert.Equal(outstandingDownloadId, Assert.Single(upgrades!.Entries).ActiveDownloadId);
+        var inProgress = await client.GetFromJsonAsync<Answer>("/api/catalogue/videos?filter=Outstanding", TestContext.Current.CancellationToken);
+        Assert.Equal(["Held", "Processing"], inProgress!.Videos.Select(row => row.Title).Order());
+    }
+
+    [Theory]
+    [InlineData(ArrivingFileState.AwaitingIdentification, ArrivingFileReason.Unidentified)]
+    [InlineData(ArrivingFileState.AwaitingFiling, ArrivingFileReason.Duplicate)]
+    [InlineData(ArrivingFileState.Filed, null)]
+    public async Task Processing_continues_after_collection_until_filing_or_review(ArrivingFileState state, ArrivingFileReason? reason)
+    {
+        await using var application = new FabApplication();
+        using var client = await application.SignedInClientAsync();
+        await FillAsync(application, ("On the way", 1));
+        await using var scope = application.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        var video = await context.CatalogueVideos.SingleAsync(TestContext.Current.CancellationToken);
+        var download = new DownloadRow
+        {
+            Id = Guid.CreateVersion7(),
+            VideoId = video.PrdbId,
+            IndexerId = Guid.NewGuid(),
+            DerivedReleaseId = "collected",
+            SubmittedName = "collected",
+            State = DownloadState.Collected,
+            OutstandingSince = Noon,
+            CreatedAt = Noon,
+        };
+        context.Downloads.Add(download);
+        var fileId = Guid.CreateVersion7();
+        context.ArrivingFiles.Add(new ArrivingFileRow
+        {
+            Id = fileId,
+            DownloadId = download.Id,
+            SourcePath = "/downloads/video.mkv",
+            State = ArrivingFileState.AwaitingIdentification,
+        });
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var card = Assert.Single((await ReadAsync(client, 1)).Videos);
+        Assert.Equal("Collected", card.ActiveDownloadState);
+        Assert.Equal(download.Id, card.ActiveDownloadId);
+        var available = await client.GetFromJsonAsync<Answer>("/api/catalogue/videos?filter=Available",
+            TestContext.Current.CancellationToken);
+        Assert.Empty(available!.Videos);
+
+        await context.ArrivingFiles.ExecuteUpdateAsync(
+            update => update.SetProperty(row => row.State, state).SetProperty(row => row.Reason, reason),
+            TestContext.Current.CancellationToken);
+        var activity = await client.GetFromJsonAsync<Activity[]>(
+            $"/api/catalogue/videos/activity?id={video.PrdbId}", TestContext.Current.CancellationToken);
+        var updated = Assert.Single(activity!);
+        Assert.Null(updated.ActiveDownloadId);
+        if (reason is null)
+        {
+            Assert.Null(updated.DownloadProblem);
+            return;
+        }
+        Assert.Equal(fileId, updated.DownloadProblem?.ReviewEntryId);
+        Assert.Equal(reason.ToString(), updated.DownloadProblem?.Reason);
+        var queue = await client.GetFromJsonAsync<Review>($"/api/review-queue?file={fileId}", TestContext.Current.CancellationToken);
+        Assert.Equal(fileId, Assert.Single(queue!.Entries).Id);
+    }
+
+    [Fact]
+    public async Task A_newer_attempt_supersedes_a_failure_and_a_local_review_can_be_opened_without_a_download()
+    {
+        await using var application = new FabApplication();
+        using var client = await application.SignedInClientAsync();
+        await FillAsync(application, ("Retry", 1));
+        await using var scope = application.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        var token = TestContext.Current.CancellationToken;
+        var video = await context.CatalogueVideos.SingleAsync(token);
+        var failed = new DownloadRow
+        {
+            Id = Guid.CreateVersion7(),
+            VideoId = video.PrdbId,
+            IndexerId = Guid.NewGuid(),
+            DerivedReleaseId = "first",
+            SubmittedName = "first",
+            State = DownloadState.Failed,
+            Cause = DownloadCause.Vanished,
+            OutstandingSince = Noon,
+            CreatedAt = Noon,
+        };
+        context.Downloads.Add(failed);
+        await context.SaveChangesAsync(token);
+        var card = Assert.Single((await ReadAsync(client, 1)).Videos);
+        Assert.Equal(failed.Id, card.DownloadProblem?.DownloadId);
+        Assert.Equal("Vanished", card.DownloadProblem?.Cause);
+        context.Downloads.Add(new DownloadRow
+        {
+            Id = Guid.CreateVersion7(),
+            VideoId = video.PrdbId,
+            IndexerId = failed.IndexerId,
+            DerivedReleaseId = "next",
+            SubmittedName = "next",
+            State = DownloadState.Collected,
+            OutstandingSince = Noon.AddMinutes(1),
+            CreatedAt = Noon.AddMinutes(1),
+        });
+        await context.SaveChangesAsync(token);
+        Assert.Null(Assert.Single((await ReadAsync(client, 1)).Videos).DownloadProblem);
+        var fileId = Guid.CreateVersion7();
+        context.ArrivingFiles.Add(new ArrivingFileRow
+        {
+            Id = fileId,
+            VideoId = video.PrdbId,
+            SourcePath = "/imports/review.mkv",
+            State = ArrivingFileState.AwaitingIdentification,
+            Reason = ArrivingFileReason.Unidentified,
+        });
+        await context.SaveChangesAsync(token);
+        Assert.Equal(fileId, Assert.Single((await ReadAsync(client, 1)).Videos).DownloadProblem?.ReviewEntryId);
+        var queue = await client.GetFromJsonAsync<Review>($"/api/review-queue?file={fileId}", token);
+        Assert.Equal(fileId, Assert.Single(queue!.Entries).Id);
+        var another = await client.GetFromJsonAsync<Review>($"/api/review-queue?file={Guid.NewGuid()}", token);
+        Assert.Empty(another!.Entries);
+    }
+
+    [Fact]
+    public async Task Activity_is_an_authenticated_bounded_local_read()
+    {
+        var prdb = new RefusesEverything();
+        await using var application = new FabApplication().Answering(FabTransports.Prdb, prdb);
+        using var client = await application.SignedInClientAsync();
+        using var anonymous = application.CreateClient();
+        var query = "/api/catalogue/videos/activity?" + string.Join('&',
+            Enumerable.Range(0, 48).Select(_ => $"id={Guid.NewGuid()}"));
+
+        using var denied = await anonymous.GetAsync(query, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+        using var empty = await client.GetAsync("/api/catalogue/videos/activity", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+        using var oversized = await client.GetAsync($"{query}&id={Guid.NewGuid()}", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, oversized.StatusCode);
+        var activity = await client.GetFromJsonAsync<Activity[]>(query, TestContext.Current.CancellationToken);
+        Assert.Equal(48, activity!.Length);
+        Assert.Equal(0, prdb.Requests);
     }
 
     /// <summary>
@@ -345,6 +508,7 @@ public sealed class WhatsNewRouteTests
 
     private sealed record Card(
         long Id,
+        Guid PrdbId,
         string Title,
         string? Site,
         DateOnly? ReleaseDate,
@@ -354,7 +518,17 @@ public sealed class WhatsNewRouteTests
         IReadOnlyList<string>? HeldQualities,
         string Availability,
         Guid? ActiveDownloadId,
-        string? ActiveDownloadState);
+        string? ActiveDownloadState,
+        string? ActiveSubmissionState,
+        Problem? DownloadProblem);
+
+    private sealed record Activity(Guid PrdbId, bool Wanted, string[] HeldQualities, Guid? ActiveDownloadId,
+        string? ActiveDownloadState, string? ActiveSubmissionState, Problem? DownloadProblem);
+    private sealed record Problem(Guid? DownloadId, string? Cause, Guid? ReviewEntryId, string? Reason);
+    private sealed record Review(IReadOnlyList<ReviewFile> Entries);
+    private sealed record ReviewFile(Guid Id);
+    private sealed record Library(IReadOnlyList<LibraryCard> Entries);
+    private sealed record LibraryCard(Guid? ActiveDownloadId);
 
     private sealed record Answer(
         IReadOnlyList<Card> Videos,
