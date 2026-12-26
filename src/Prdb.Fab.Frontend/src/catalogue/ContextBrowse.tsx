@@ -134,21 +134,19 @@ export function ContextPage({
   children: ReactNode
 }) {
   return (
-    <>
-      <Link className={styles.back} to={back.to}>← {back.label}</Link>
-      <ListPage
-        aside={<>{favourite}<Link className={styles.releasesLink} to={releasesTo}>View Releases</Link></>}
-        busy={busy}
-        count={`${total.toLocaleString('en')} ${total === 1 ? 'video' : 'videos'}`}
-        title={title}
-      >
-        {detail}
-        <div className={list.controls}>
-          <SearchField apply={setSearch} label={`Search videos of ${title}`} placeholder="Search video titles…" value={search} />
-        </div>
-        {children}
-      </ListPage>
-    </>
+    <ListPage
+      back={back}
+      aside={<>{favourite}<Link className={styles.releasesLink} to={releasesTo}>View Releases</Link></>}
+      busy={busy}
+      count={`${total.toLocaleString('en')} ${total === 1 ? 'video' : 'videos'}`}
+      title={title}
+    >
+      {detail}
+      <div className={list.controls}>
+        <SearchField apply={setSearch} label={`Search videos of ${title}`} placeholder="Search video titles…" value={search} />
+      </div>
+      {children}
+    </ListPage>
   )
 }
 

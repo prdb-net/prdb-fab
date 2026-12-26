@@ -1,10 +1,11 @@
+import { returnPage, ReturnLink, withReturn } from '../ui/navigation.tsx'
 import { InfoHelp } from '../ui/InfoHelp.tsx'
 import { PageNotice } from '../ui/PageNotice.tsx'
 import { Pager } from '../ui/Pager.tsx'
 import { readPage } from '../ui/paging.ts'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useLocation, useSearchParams } from 'react-router'
 
 import {
   listReleases,
@@ -23,7 +24,8 @@ import {
 } from '../api/client.ts'
 import { ConfirmationDialog } from '../ui/ConfirmationDialog.tsx'
 import styles from './ReleaseScreen.module.css'
-import type { ReleaseAddress } from './routes.ts'
+import { recorded, useDownloadFeedback } from '../download/DownloadFeedback.tsx'
+import { videoReleasePath, type ReleaseAddress } from './routes.ts'
 import { PageLoading } from '../shell/LoadingScreen.tsx'
 import { DownloadOrigin } from '../download/DownloadsScreen.tsx'
 
@@ -61,13 +63,23 @@ export function ReleaseScreen() {
   }
 
   if (releases.isPending) return <PageLoading label="Loading Releases" />
-  if (releases.isError) {
-    return <main className={styles.screen}>That Release context could not be read.</main>
+  if (!releases.data) {
+    const back = returnPage(parameters.get('from')) ?? { to: '/', label: 'What’s new' }
+    return (
+      <main className={styles.screen}>
+        <ReturnLink className={styles.back} to={back.to}>← {back.label}</ReturnLink>
+        <h1>Releases</h1>
+        <p role="alert">That Release context could not be read.</p>
+        <button type="button" onClick={() => void releases.refetch()}>Try again</button>
+      </main>
+    )
   }
 
   return (
     <ReleaseTable
+      key={releases.data.context.prdbId}
       page={releases.data}
+      refreshFailed={releases.isError}
       returnTo={releaseReturn(parameters, releases.data.context)}
       state={state}
       indexer={indexer}
@@ -98,6 +110,7 @@ export function ReleaseScreen() {
 
 function ReleaseTable({
   page,
+  refreshFailed,
   returnTo,
   state,
   indexer,
@@ -106,6 +119,7 @@ function ReleaseTable({
   goTo,
 }: {
   page: ReleasePage
+  refreshFailed: boolean
   returnTo: { to: string; label: string }
   state: IdentificationState | undefined
   indexer: string | undefined
@@ -119,11 +133,13 @@ function ReleaseTable({
   const heldQualities = page.acquisition?.heldQualities ?? []
   const held = heldQualities.length > 0
 
+  const location = useLocation()
   return (
     <main className={styles.screen}>
-      <Link className={styles.back} to={returnTo.to}>
+      <ReturnLink className={styles.back} to={returnTo.to}>
         &larr; {returnTo.label}
-      </Link>
+      </ReturnLink>
+      {refreshFailed && <p role="alert">Refresh failed. Showing the last known Releases.</p>}
       <div className={styles.heading}>
         <div>
           <InfoHelp label="Releases" heading={<h1>Releases</h1>}>Releases come from your local Indexer Cache. Background sync expands coverage as query budgets allow. <Link to="/status">View sync status</Link>.</InfoHelp>
@@ -131,7 +147,7 @@ function ReleaseTable({
             For {page.context.kind.toLowerCase()} <strong>{page.context.title}</strong>
           </p>
         </div>
-        <span className={styles.count}>{total} releases</span>
+        <span className={styles.count}>{total.toLocaleString('en')} {total === 1 ? 'release' : 'releases'}</span>
       </div>
 
       {held && (
@@ -142,7 +158,7 @@ function ReleaseTable({
               Stored in {heldQualities.join(', ')}. Download only if you want another version.
             </p>
           </div>
-          <Link to={`/library/${page.context.prdbId}`}>View in Library</Link>
+          <Link to={withReturn(`/library/${page.context.prdbId}`, location.pathname + location.search)}>View in Library</Link>
         </section>
       )}
 
@@ -151,7 +167,7 @@ function ReleaseTable({
       </p>}
 
       {page.acquisition && (
-        <AcquisitionSummary videoId={page.context.prdbId} acquisition={page.acquisition} />
+        <AcquisitionSummary title={page.context.title} videoId={page.context.prdbId} acquisition={page.acquisition} />
       )}
 
       {page.context.kind === 'Video' && (
@@ -214,24 +230,32 @@ function ReleaseTable({
               {page.releases.map((release) => (
                 <tr key={String(release.id)}>
                   <td data-label="Release">
-                    <strong className={styles.release}>{release.title}</strong>
-                    <span className={styles.secondary}>
-                      {release.indexer.name} · {release.rankingPosition ? `Rank ${release.rankingPosition}` : rankingLabel(release)}
-                    </span>
+                    <div className={styles.releaseFacts}>
+                      <strong>{release.indexer.name}</strong>
+                      {release.qualityHint && (
+                        <span className={styles.quality} title="From the Release name. Quality is measured after download.">
+                          {release.qualityHint} hint
+                        </span>
+                      )}
+                      <span>{release.rankingPosition ? `Rank ${release.rankingPosition}` : rankingLabel(release)}</span>
+                    </div>
+                    <span className={styles.release} title={release.title}>{release.title}</span>
                     <details className={styles.releaseDetails}>
                       <summary>Release details</summary>
                       <dl>
                         <div><dt>First seen</dt><dd>{firstSeen(release.firstSeenAt)}</dd></div>
                         <div><dt>Indexer rank</dt><dd>{release.indexer.rank}</dd></div>
-                        <div><dt>Matched by</dt><dd>{release.matchedBy ?? 'Not identified'}</dd></div>
+                        <div><dt>Matched by</dt><dd>{release.matchedBy ? words(release.matchedBy) : 'Not identified'}</dd></div>
                         <div><dt>Automation</dt><dd>{automationExplanation(release)}</dd></div>
                       </dl>
                     </details>
                   </td>
-                  <td data-label="Size" className={styles.nowrap}>{size(release.size)}</td>
+                  <td data-label="Size" className={styles.size}>{size(release.size)}</td>
                   <td data-label="Identification">
                     <span className={styles.state}>{stateLabel(release.identificationState)}</span>
-                    <span className={styles.secondary}>{release.confidence ?? 'No Confidence'}</span>
+                    {release.confidence && release.confidence !== 'None' && (
+                      <strong className={styles.confidence} data-confidence={release.confidence}>{release.confidence} confidence</strong>
+                    )}
                     {page.context.kind !== 'Video' && identification(release)}
                   </td>
                   <td data-label="Action" className={styles.actionColumn}>
@@ -258,14 +282,16 @@ function ReleaseActionCell({
   page: ReleasePage
   release: ReleasePage['releases'][number]
 }) {
+  const location = useLocation()
   if (page.context.kind !== 'Video') {
     return release.video ? (
-      <Link to={videoReleasePathFor(release.video.prdbId)}>Open identified Video</Link>
+      <Link to={videoReleasePath(release.video.prdbId, location.pathname + location.search)}>Open identified Video</Link>
     ) : actionReason(release)
   }
   if (release.video && release.rankingPosition) {
     return (
       <DownloadAction
+        title={page.context.title}
         releaseId={release.id}
         videoId={page.context.prdbId}
       />
@@ -275,13 +301,12 @@ function ReleaseActionCell({
     return 'Already used for this Video'
   }
   return release.rankingExclusion
-    ? `Cannot download — ${release.rankingExclusion}`
+    ? `Cannot download — ${words(release.rankingExclusion)}`
     : actionReason(release)
 }
 
-function videoReleasePathFor(videoId: string): string {
-  const parameters = new URLSearchParams({ video: videoId })
-  return `/releases?${parameters}`
+function words(value: string) {
+  return value.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
 }
 
 function actionReason(release: ReleasePage['releases'][number]): string {
@@ -301,10 +326,8 @@ function releaseReturn(
   parameters: URLSearchParams,
   context: ReleasePage['context'],
 ): { to: string; label: string } {
-  const supplied = parameters.get('from')
-  if (supplied?.startsWith('/') && !supplied.startsWith('//') && !supplied.startsWith('/releases')) {
-    return { to: supplied, label: returnLabel(supplied) }
-  }
+  const supplied = returnPage(parameters.get('from'))
+  if (supplied) return supplied
 
   if (context.kind === 'Site') {
     return { to: `/sites/${context.prdbId}`, label: context.title }
@@ -313,16 +336,6 @@ function releaseReturn(
     return { to: `/actors/${context.prdbId}`, label: context.title }
   }
   return { to: '/', label: 'What’s new' }
-}
-
-function returnLabel(path: string): string {
-  const pathname = path.split('?')[0]
-  if (pathname === '/wanted') return 'Wanted'
-  if (pathname === '/search') return 'Search'
-  if (pathname.startsWith('/sites')) return 'Sites'
-  if (pathname.startsWith('/actors')) return 'Actors'
-  if (pathname.startsWith('/library')) return 'Library'
-  return 'What’s new'
 }
 
 function ManualSearchPanel({ videoId, held }: { videoId: string; held: boolean }) {
@@ -359,7 +372,7 @@ function ManualSearchPanel({ videoId, held }: { videoId: string; held: boolean }
           const selected = String(new FormData(event.currentTarget).get('indexer') ?? '')
           start.mutate(selected || null)
         }}>
-          <select name="indexer" aria-label="Indexer">
+          <select name="indexer" aria-label="Indexer for manual search">
             <option value="">All enabled Indexers</option>
             {indexers.data?.filter((indexer) => indexer.enabled).map((indexer) => (
               <option key={indexer.id} value={indexer.id}>{indexer.name}</option>
@@ -372,6 +385,8 @@ function ManualSearchPanel({ videoId, held }: { videoId: string; held: boolean }
       </div>
       {start.data && <p className={styles.searchVerdict}>{start.data.detail}</p>}
       {start.isError && <p className={styles.searchVerdict}>The Manual Search could not be queued.</p>}
+      {latest.isError && <p role="alert">Could not read the latest Indexer search.</p>}
+      {retry.isError && <p role="alert">The retry could not be queued.</p>}
       {latest.data && <ManualSearchProgress search={latest.data} retry={(indexerId) => retry.mutate({ searchId: latest.data!.id, indexerId })} />}
     </section>
   )
@@ -379,9 +394,10 @@ function ManualSearchPanel({ videoId, held }: { videoId: string; held: boolean }
 
 function ManualSearchProgress({ search, retry }: { search: ManualSearchView; retry: (indexerId: string) => void }) {
   const results = search.results
-  return (
-    <div className={styles.searchProgress}>
-      <p><strong>{phaseLabel(search.phase)}</strong> · query “{search.query}” · {Number(results.seen)} results seen, {Number(results.added)} new</p>
+  const summary = <><strong>{phaseLabel(search.phase)}</strong> · {Number(results.seen)} results seen, {Number(results.added)} new</>
+  const detail = (
+    <>
+      <p>Query “{search.query}”</p>
       <p className={styles.secondary}>
         {Number(results.pending)} awaiting screening or Identification · {Number(results.matchedVideo)} matched this Video · {Number(results.ambiguous)} ambiguous · {Number(results.siteOnly)} Site-Only Match · {Number(results.unknown)} unknown
       </p>
@@ -395,8 +411,13 @@ function ManualSearchProgress({ search, retry }: { search: ManualSearchView; ret
           </li>
         ))}
       </ul>
-    </div>
+    </>
   )
+  const done = !search.active && search.phase === 'Complete'
+    && !search.indexers.some((part) => part.state === 'Failed' || part.canRetry)
+  return done
+    ? <details className={styles.searchProgress}><summary>{summary}</summary>{detail}</details>
+    : <div className={styles.searchProgress}><p role="status">{summary}</p>{detail}</div>
 }
 
 function phaseLabel(phase: ManualSearchView['phase']): string {
@@ -413,8 +434,10 @@ function phaseLabel(phase: ManualSearchView['phase']): string {
 
 function AcquisitionSummary({
   videoId,
+  title,
   acquisition,
 }: {
+  title: string
   videoId: string
   acquisition: NonNullable<ReleasePage['acquisition']>
 }) {
@@ -433,6 +456,8 @@ function AcquisitionSummary({
       resetDownloads(videoId, preview.downloads.map((download) => download.id)),
     onSuccess: () => {
       setConfirming(null)
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      void queryClient.invalidateQueries({ queryKey: ['catalogue'] })
       void queryClient.invalidateQueries({ queryKey: ['releases'] })
       void queryClient.invalidateQueries({ queryKey: ['downloads'] })
     },
@@ -443,7 +468,7 @@ function AcquisitionSummary({
   const ready = spent < budget ? acquisition.nextRelease : null
   const held = acquisition.heldQualities.length > 0
   const heading = held
-    ? ready ? 'Another Release is available' : 'Download history'
+    ? ready ? 'Another Release is available' : 'No alternative Release ready'
     : ready ? 'Ready to download' : 'No download-ready Release'
   return (
     <section className={`${styles.acquisition} ${ready ? styles.ready : ''}`}>
@@ -474,18 +499,12 @@ function AcquisitionSummary({
         <div className={styles.acquisitionActions}>
           {ready && (
             <DownloadAction
+              title={title}
               releaseId={ready.id}
               videoId={videoId}
               label={held ? 'Download another Release' : 'Download best Release'}
             />
           )}
-          {spent > 0 && <button
-            type="button"
-            disabled={ask.isPending || reset.isPending}
-            onClick={() => ask.mutate()}
-          >
-            {ask.isPending ? 'Checking…' : 'Reset Download history'}
-          </button>}
         </div>
       </div>
       {ask.data && ask.data.outcome !== 'Ready' && (
@@ -519,22 +538,29 @@ function AcquisitionSummary({
           </ul>
         </ConfirmationDialog>
       )}
-      {acquisition.downloads.length > 0 && (
-        <ul className={styles.attempts}>
-          {acquisition.downloads.map((download) => (
-            <li key={download.id}>
-              <strong>{downloadStateLabel(download.state)}</strong>
-              {download.cause && ` / ${download.cause}`} — {download.submittedName}
-              {' · '}<DownloadOrigin origin={download.origin} />
-            </li>
-          ))}
-        </ul>
+      {(acquisition.downloads.length > 0 || spent > 0) && (
+        <details className={styles.history}>
+          <summary>Download history · {spent} of {budget} attempts used</summary>
+          <ul className={styles.attempts}>
+            {acquisition.downloads.map((download) => (
+              <li key={download.id}>
+                <strong>{downloadStateLabel(download.state)}</strong>
+                {download.cause && ` / ${words(download.cause)}`} — {download.submittedName}
+                {' · '}<DownloadOrigin origin={download.origin} />
+              </li>
+            ))}
+          </ul>
+          {spent > 0 && <button type="button" disabled={ask.isPending || reset.isPending} onClick={() => ask.mutate()}>
+            {ask.isPending ? 'Checking…' : 'Reset Download history'}
+          </button>}
+        </details>
       )}
     </section>
   )
 }
 
 function DownloadAction({
+  title,
   releaseId,
   videoId,
   label = 'Download',
@@ -542,7 +568,10 @@ function DownloadAction({
   releaseId: number | string
   videoId: string
   label?: string
+  title: string
 }) {
+  const location = useLocation()
+  const { notify } = useDownloadFeedback()
   const queryClient = useQueryClient()
   const action = useMutation({
     mutationFn: async () => {
@@ -550,7 +579,12 @@ function DownloadAction({
       if (preview.outcome !== 'Ready' || !preview.downloadId) return preview
       return downloadRelease(releaseId, videoId, preview.downloadId)
     },
-    onSuccess: () => {
+    onSuccess: (answer) => {
+      if ('state' in answer && recorded(answer.outcome)) {
+        notify({ id: answer.downloadId, title, outcome: answer.outcome, from: location.pathname + location.search })
+      }
+      void queryClient.invalidateQueries({ queryKey: ['catalogue'] })
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       void queryClient.invalidateQueries({ queryKey: ['releases'] })
       void queryClient.invalidateQueries({ queryKey: ['downloads'] })
     },
@@ -591,7 +625,7 @@ function ReleaseEmpty({
       {filtered ? (
         <button type="button" onClick={clearFilters}>Clear filters</button>
       ) : (
-        <Link to={returnTo.to}>Back to {returnTo.label}</Link>
+        <ReturnLink to={returnTo.to}>Back to {returnTo.label}</ReturnLink>
       )}
     </div>
   )
@@ -685,7 +719,7 @@ function stateLabel(state: IdentificationState): string {
 function rankingLabel(release: ReleasePage['releases'][number]): number | string {
   if (release.rankingPosition !== null) return Number(release.rankingPosition)
   if (release.rankingExclusion === 'Consumed') return 'Used'
-  return release.rankingExclusion ? `Excluded — ${release.rankingExclusion}` : '—'
+  return release.rankingExclusion ? `Excluded — ${words(release.rankingExclusion)}` : '—'
 }
 
 function downloadStateLabel(state: NonNullable<ReleasePage['acquisition']>['downloads'][number]['state']): string {

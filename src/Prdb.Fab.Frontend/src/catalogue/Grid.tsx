@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link } from 'react-router'
+import { withReturn } from '../ui/navigation.tsx'
+import { Link, useLocation } from 'react-router'
 
 import { setWanted, type LibraryPage, type VideoCard } from '../api/client.ts'
 import { relativeDate } from '../ui/relativeDate.ts'
@@ -52,6 +53,7 @@ export function LibraryGrid({
   entries: readonly LibraryCard[]
   menu: (entry: LibraryCard) => ReactNode
 }) {
+  const location = useLocation()
   return (
     <CardGrid>
       {entries.map((entry) => (
@@ -65,7 +67,7 @@ export function LibraryGrid({
           /* Everything here is in the Library, so the card says what is held. */
           status={<span className={styles.held} title={entry.qualities.join(', ')}>{shortQualities(entry.qualities)}</span>}
           title={entry.title}
-          to={`/library/${entry.id}`}
+          to={withReturn(`/library/${entry.id}`, location.pathname + location.search)}
         />
       ))}
     </CardGrid>

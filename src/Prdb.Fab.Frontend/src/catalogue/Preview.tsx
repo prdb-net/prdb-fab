@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
@@ -13,6 +13,8 @@ import {
   type VideoCard,
   type VideoPreview,
 } from '../api/client.ts'
+import { useDownloadFeedback } from '../download/DownloadFeedback.tsx'
+import { withReturn } from '../ui/navigation.tsx'
 import { SiteMetadataView, VideoDescription } from './SiteMetadata.tsx'
 import { CardActions } from './CardActions.tsx'
 import { CachedArtwork } from './Grid.tsx'
@@ -55,45 +57,42 @@ export function PreviewOverlay({
     }
   }, [open])
 
+  const at = videos.findIndex((video) => video.prdbId === open)
+  const step = useCallback((by: number) => {
+    const next = videos[at + by]
+    if (at < 0 || !next) return
+    openPreview(next.prdbId)
+    // Keep the last card in view when the sheet closes.
+    requestAnimationFrame(() =>
+      document.querySelector(`[data-video="${CSS.escape(next.prdbId)}"]`)?.scrollIntoView({ block: 'nearest' }),
+    )
+  }, [at, videos, openPreview])
+
   useEffect(() => {
     if (!open) return
-
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-
-      // The same two keys move a slider and a text cursor, and whatever has
-      // focus is what they are meant for.
-      if (event.target instanceof Element && event.target.closest('input, select, textarea')) return
-
-      const at = videos.findIndex((video) => video.prdbId === open)
-      const next = at + (event.key === 'ArrowRight' ? 1 : -1)
-
-      // The ends of the loaded page are the ends. A keypress that fetched the
-      // next page and changed the list under the sheet would be a different act
-      // from stepping, and it would make the last card of a page unpredictable.
-      if (at < 0 || next < 0 || next >= videos.length) return
-
+      if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return
+      if (event.target instanceof Element && event.target.closest('input, select, textarea, dialog')) return
       event.preventDefault()
-      openPreview(videos[next].prdbId)
-
-      // The grid underneath follows, so closing lands in front of whatever was
-      // last looked at rather than back at the top.
-      requestAnimationFrame(() =>
-        document
-          .querySelector(`[data-video="${videos[next].prdbId}"]`)
-          ?.scrollIntoView({ block: 'nearest' }),
-      )
+      step(event.key === 'ArrowRight' ? 1 : -1)
     }
-
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, openPreview, videos])
+  }, [open, step])
 
   if (!open) return null
 
   return (
     <Preview
-      card={videos.find((video) => video.prdbId === open)}
+      card={videos[at]}
+      navigation={at >= 0 && videos.length > 1 && (
+        <div className={styles.navigation} role="group" aria-label="Videos on this page">
+          <button type="button" className={styles.close} disabled={at === 0} onClick={() => step(-1)} aria-label="Previous video" title="Previous video (←)">←</button>
+          <span aria-live="polite">{at + 1} of {videos.length}</span>
+          <button type="button" className={styles.close} disabled={at === videos.length - 1} onClick={() => step(1)} aria-label="Next video" title="Next video (→)">→</button>
+        </div>
+      )}
       onClose={closePreview}
       prdbId={open}
       returnTo={returnTo}
@@ -117,6 +116,7 @@ export function PreviewOverlay({
  * a phone it is the screen.
  */
 function Preview({
+  navigation,
   prdbId,
   card,
   returnTo,
@@ -128,6 +128,7 @@ function Preview({
    * this and never on nothing, so what a person sees when they click is what
    * they clicked rather than a spinner.
    */
+  navigation: React.ReactNode
   card?: VideoCard
   returnTo: string
   onClose: () => void
@@ -148,6 +149,7 @@ function Preview({
 
   usePictures(prdbId, preview.data)
   useUserPreviews(prdbId, preview.data)
+  const { placeInPreview } = useDownloadFeedback()
   const sheet = useRef<HTMLDivElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
   const titleId = useId()
@@ -155,7 +157,7 @@ function Preview({
   useEffect(() => {
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
-    closeButton.current?.focus()
+    if (!sheet.current?.contains(document.activeElement)) closeButton.current?.focus({ preventScroll: true })
 
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -207,6 +209,7 @@ function Preview({
         <Dismissable onDismiss={onClose} />
 
         <header className={styles.header}>
+          {navigation}
           <div className={styles.heading}>
             <h2 className={styles.title} id={titleId}>{title}</h2>
             {video && <p className={styles.facts}>{facts(video, preview.data)}</p>}
@@ -223,7 +226,7 @@ function Preview({
           </button>
         </header>
 
-        <div className={styles.body}>
+        <div className={styles.body} key={prdbId}>
           <Gallery
             coming={preview.data?.picturesComing}
             images={preview.data?.images}
@@ -233,6 +236,7 @@ function Preview({
           />
 
 
+          <VideoDescription description={preview.data?.description} />
           <Contributed
             coming={preview.data?.userPreviewsComing}
             key={`${prdbId}-contributed`}
@@ -240,8 +244,7 @@ function Preview({
             title={title}
           />
 
-          <VideoDescription description={preview.data?.description} />
-          <People preview={preview.data} video={video} />
+          <People preview={preview.data} video={video} from={returnTo} />
           <SiteMetadataView metadata={preview.data?.siteMetadata} />
 
           {preview.isError && (
@@ -251,8 +254,9 @@ function Preview({
             </p>
           )}
         </div>
+        <div ref={placeInPreview} />
         {video && <footer className={styles.actions}>
-          <CardActions includeSite menuAbove returnTo={returnTo} video={video} wantedInRow />
+          <CardActions includeSite key={prdbId} returnTo={returnTo} video={video} wantedInRow />
         </footer>}
       </div>
     </div>
@@ -752,7 +756,7 @@ function pathOf(image: PreviewImage, video?: VideoCard): string {
 }
 
 /** The Site and the Actors, each a way further into the catalogue. */
-function People({ preview, video }: { preview?: VideoPreview; video?: VideoCard }) {
+function People({ preview, video, from }: { preview?: VideoPreview; video?: VideoCard; from: string }) {
   const actors = preview?.actors ?? []
 
   if (!video?.sitePrdbId && actors.length === 0) return null
@@ -763,7 +767,7 @@ function People({ preview, video }: { preview?: VideoPreview; video?: VideoCard 
         <>
           <dt>Site</dt>
           <dd>
-            <Link to={`/sites/${video.sitePrdbId}`}>{video.site ?? 'This Site'}</Link>
+            <Link to={withReturn(`/sites/${video.sitePrdbId}`, from)}>{video.site ?? 'This Site'}</Link>
           </dd>
         </>
       )}
@@ -772,7 +776,7 @@ function People({ preview, video }: { preview?: VideoPreview; video?: VideoCard 
           <dt>{actors.length === 1 ? 'Actor' : 'Actors'}</dt>
           <dd className={styles.credits}>
             {actors.map((actor) => (
-              <Link key={actor.prdbId} to={`/actors/${actor.prdbId}`}>{actor.name}</Link>
+              <Link key={actor.prdbId} to={withReturn(`/actors/${actor.prdbId}`, from)}>{actor.name}</Link>
             ))}
           </dd>
         </>

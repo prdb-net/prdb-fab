@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 
 import {
   deleteAutomationRule,
@@ -19,8 +19,10 @@ import { Loaded } from '../ui/Loaded.tsx'
 import { SaveBar } from '../ui/SaveBar.tsx'
 import { Verdict } from '../ui/Verdict.tsx'
 import styles from './AutomationScreen.module.css'
+import { customRules } from './automationState.ts'
 import { AutopilotPanel } from './AutopilotPanel.tsx'
-import { SettingsPage } from './SettingsPage.tsx'
+import { SettingsLink, SettingsPage } from './SettingsPage.tsx'
+import { settingsSearch } from './sections.ts'
 
 export function AutomationScreen() {
   const { id } = useParams()
@@ -33,19 +35,19 @@ function AutomationOverview() {
   return (
     <SettingsPage
       title="Automation"
-      lede="Check your collection once, then let Wanted download automatically."
+      lede="Manage the recent Wanted autopilot, independent custom rules and download limits."
       help="The guided setup checks existing files before automatic downloads start. Custom rules and download limits are optional advanced settings."
     >
       <AutopilotPanel controls />
       <details className={styles.advanced}>
-        <summary>Advanced settings · custom rules and limits{settings.data && settings.data.rules.some(rule => rule.enabled) ? ` · ${settings.data.rules.filter(rule => rule.enabled).length} active rule(s)` : ''}</summary>
+        <summary>Custom rules and limits{settings.data && ` · ${customRules(settings.data.rules.filter((rule) => rule.enabled).length)}`}</summary>
       <section>
         <div className={styles.sectionHeading}>
           <div>
             <h2>Custom rules</h2>
             <p>Custom rules grant independent permission, including older or additional Videos. Turning off the supplied policy does not turn these rules off.</p>
           </div>
-          <Link to="/settings/automation/rules/new">Add rule</Link>
+          <SettingsLink to="/settings/automation/rules/new">Add rule</SettingsLink>
         </div>
 
         <Loaded query={settings} of="the Automation settings">
@@ -100,6 +102,7 @@ function RuleCard({ rule }: { rule: AutomationRuleView }) {
       }
 
       void queries.invalidateQueries({ queryKey: ['automation-settings'] })
+      void queries.invalidateQueries({ queryKey: ['autopilot'] })
       void queries.invalidateQueries({ queryKey: ['releases'] })
       void queries.invalidateQueries({ queryKey: ['status'] })
     },
@@ -127,7 +130,7 @@ function RuleCard({ rule }: { rule: AutomationRuleView }) {
             onChange={(next) => { setEnabled(next); toggle.mutate(next) }}
             label={enabled ? 'Enabled' : 'Disabled'}
           />
-          <Link to={`/settings/automation/rules/${rule.id}`}>Edit</Link>
+          <SettingsLink to={`/settings/automation/rules/${rule.id}`}>Edit</SettingsLink>
         </div>
       </div>
     </li>
@@ -189,6 +192,7 @@ function RetryBudgetForm({ held }: { held: AutomationSettingsState }) {
       }
 
       void queryClient.invalidateQueries({ queryKey: ['automation-settings'] })
+      void queryClient.invalidateQueries({ queryKey: ['autopilot'] })
       void queryClient.invalidateQueries({ queryKey: ['releases'] })
       void queryClient.invalidateQueries({ queryKey: ['status'] })
     },
@@ -264,6 +268,7 @@ function CapForm({ held }: { held: AutomationSettingsState }) {
       }
 
       void queryClient.invalidateQueries({ queryKey: ['automation-settings'] })
+      void queryClient.invalidateQueries({ queryKey: ['autopilot'] })
       void queryClient.invalidateQueries({ queryKey: ['status'] })
     },
   })
@@ -319,6 +324,7 @@ function CapForm({ held }: { held: AutomationSettingsState }) {
 function AutomationRuleScreen({ id }: { id: string }) {
   const creating = id === 'new'
   const navigate = useNavigate()
+  const search = settingsSearch(useLocation().search)
   const queryClient = useQueryClient()
   const settings = useQuery({ queryKey: ['automation-settings'], queryFn: readAutomationSettings })
   const existing = creating ? null : settings.data?.rules.find((rule) => rule.id === id)
@@ -341,9 +347,10 @@ function AutomationRuleScreen({ id }: { id: string }) {
     onSuccess: (answer) => {
       if (!answer.saved || !answer.ruleId) return
       void queryClient.invalidateQueries({ queryKey: ['automation-settings'] })
+      void queryClient.invalidateQueries({ queryKey: ['autopilot'] })
       void queryClient.invalidateQueries({ queryKey: ['releases'] })
       void queryClient.invalidateQueries({ queryKey: ['status'] })
-      void navigate('/settings/automation')
+      void navigate({ pathname: '/settings/automation', search })
     },
   })
 
@@ -361,10 +368,11 @@ function AutomationRuleScreen({ id }: { id: string }) {
     onSuccess: () => {
       setConfirming(null)
       void queryClient.invalidateQueries({ queryKey: ['automation-settings'] })
+      void queryClient.invalidateQueries({ queryKey: ['autopilot'] })
       void queryClient.invalidateQueries({ queryKey: ['releases'] })
       void queryClient.invalidateQueries({ queryKey: ['downloads'] })
       void queryClient.invalidateQueries({ queryKey: ['status'] })
-      void navigate('/settings/automation')
+      void navigate({ pathname: '/settings/automation', search })
     },
   })
 

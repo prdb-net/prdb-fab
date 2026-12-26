@@ -1,15 +1,34 @@
-.screen { margin: 0 auto; max-width: 74rem; padding: 2rem; }
-.heading { align-items: flex-start; display: flex; gap: 2rem; justify-content: space-between; }
-.heading h1 { font-size: 2.2rem; margin: 0; }
-.heading p { color: var(--text-quiet); margin: .3rem 0 0; }
-.eyebrow { color: var(--accent) !important; font-size: .75rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
-.gapCount { align-items: center; background: color-mix(in srgb, var(--bad) 18%, var(--surface-raised)); border: 1px solid var(--bad); border-radius: var(--radius); display: flex; gap: .6rem; padding: .75rem 1rem; }
-.gapCount strong { font-size: 1.6rem; }
-.gapCount.healthy { background: var(--surface-raised); border-color: var(--border); }
-.useful { background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius); display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin: 1.5rem 0 .75rem; padding: 1rem; }
-.useful span { color: var(--text-quiet); }
-.related { display: flex; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem; }
-.loop { display: grid; gap: 1rem; }
+.screen { margin: 0 auto; max-width: 80rem; padding: var(--page-padding); }
+.heading { align-items: center; display: flex; flex-wrap: wrap; gap: .35rem .8rem; }
+.heading h1, .heading h2, .attention h2 { margin: 0; }
+.heading h2, .attention h2 { font-size: 1.1rem; }
+.gapCount { background: var(--bad-surface); border: 1px solid var(--bad-line); color: var(--bad-text); border-radius: 999px; font-size: .82rem; padding: .25rem .65rem; font-weight: 650; }
+.healthy { background: var(--surface-raised); color: var(--text-quiet); border-color: var(--border); }
+.useful { font-size: .92rem; margin: .55rem 0 1.3rem; }
+.useful span, .related { color: var(--text-quiet); }
+.useful span { margin-right: .4rem; }
+.related { display: flex; flex-wrap: wrap; gap: .6rem 1rem; margin-top: 1.25rem; font-size: .85rem; }
+.related span { margin-left: auto; }
+.attention { display: grid; gap: .55rem; margin-bottom: 1.5rem; }
+.repair {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .6rem 1.25rem;
+  padding: .8rem 1rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--bad);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  overflow-wrap: anywhere;
+}
+.repair > div { flex: 1 1 24rem; min-width: 0; }
+.repair span { color: var(--bad-text); display: block; font-size: .78rem; font-weight: 650; margin-bottom: .15rem; }
+.repair p { color: var(--text-quiet); font-size: .88rem; margin: .2rem 0 0; }
+.action { background: var(--info-surface); border: 1px solid var(--info-line); border-radius: var(--radius); color: var(--info-text); cursor: pointer; font-size: .85rem; font-weight: 600; padding: .55rem .85rem; text-decoration: none; }
+.action:hover { border-color: var(--accent); }
+.details { scroll-margin-block-start: calc(var(--nav-top, 0px) + 1rem); }
 .stage { background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; }
 .stageHeading { align-items: center; display: flex; gap: .7rem; margin-bottom: .8rem; }
 .stageHeading > span { align-items: center; background: var(--accent); border-radius: 50%; color: #09131d; display: inline-flex; font-weight: 800; height: 1.75rem; justify-content: center; width: 1.75rem; }
@@ -36,9 +55,6 @@
 .backoff, .runVerdict { color: var(--text-quiet); font-size: .85rem; margin: .45rem 0 0; }
 
 @media (max-width: 700px) {
-  .screen { padding: 1rem; }
-  .heading { align-items: stretch; flex-direction: column; gap: 1rem; }
-  .gapCount { align-self: flex-start; }
   .condition { flex-direction: column; gap: .2rem; }
   .condition > span { flex-basis: auto; }
 }
@@ -50,15 +66,14 @@
 .waitItems li > span, .waitItems li > a { display: block; }
 .waitTarget { color: var(--text-quiet); overflow-wrap: anywhere; }
 
-.stagePicker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; }
-.stagePicker button { text-align: left; display: grid; grid-template-columns: 1fr auto; gap: .25rem .5rem; padding: 1rem; min-height: 108px; background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); cursor: pointer; }
+.stagePicker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: .65rem 0 1rem; }
+.stagePicker button { display: grid; text-align: left; gap: .15rem; padding: .7rem .8rem; background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); cursor: pointer; }
 .stagePicker button:hover { border-color: var(--accent); }
-.stagePicker button[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 2px var(--accent); }
-.stagePicker strong { grid-column: 1 / -1; grid-row: 2; font-size: 1rem; }
-.stageNumber { color: var(--accent); font-size: .75rem; font-weight: 700; grid-column: 1 / -1; }
-.quiet, .legend { color: var(--text-quiet); font-size: .8rem; }
-.gapLabel { color: var(--bad); }
-.legend { margin: .75rem 0 1.5rem; }
+.stagePicker button[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent); }
+.stagePicker strong { font-size: .94rem; overflow-wrap: anywhere; }
+.stageNumber { color: var(--accent); font-size: .78rem; margin-right: .3rem; }
+.quiet { color: var(--text-quiet); font-size: .8rem; }
+.gapLabel { color: var(--bad-text); }
 .technical { border-top: 1px solid var(--border); margin-top: 1.5rem; }
 .technical > summary { cursor: pointer; padding: 1rem 0; font-weight: 600; }
 .technical > summary span { color: var(--text-quiet); font-size: .8rem; font-weight: 400; margin-left: .5rem; }
@@ -69,12 +84,11 @@
 .waits { border: 0; padding: 0; }
 .condition { overflow-wrap: anywhere; }
 @media (max-width: 700px) {
-  .heading { flex-direction: row; gap: .75rem; }
-  .heading p:not(.eyebrow) { font-size: .85rem; }
-  .gapCount { gap: .35rem; padding: .5rem; flex-shrink: 0; }
+  .repair { padding: .7rem .8rem; }
   .stagePicker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .stagePicker button { padding: .75rem; min-height: 102px; }
-  .stagePicker strong { font-size: .9rem; }
+  .stagePicker button { padding: .6rem; }
+  .stagePicker strong { font-size: .88rem; }
+  .stagePicker .quiet { font-size: .75rem; }
   .stage { padding: 1rem; }
   .facts { grid-template-columns: minmax(0, 1fr); }
 }

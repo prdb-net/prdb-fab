@@ -1,4 +1,3 @@
-import { Link } from 'react-router'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -9,7 +8,7 @@ import { Loaded } from '../ui/Loaded.tsx'
 import { SaveBar } from '../ui/SaveBar.tsx'
 import { Verdict } from '../ui/Verdict.tsx'
 import { InfoHelp } from '../ui/InfoHelp.tsx'
-import { SettingsPage } from './SettingsPage.tsx'
+import { SettingsLink, SettingsPage } from './SettingsPage.tsx'
 import styles from './Settings.module.css'
 
 /** ADR 0005's fixed list, which is the reassuring half of the sentence. */
@@ -23,7 +22,7 @@ export function LibrarySettingsScreen() {
       title="Library"
       lede="Choose where Videos are filed and how leftovers are cleaned up."
     >
-      <p><Link to="/settings/library/collection">Prepare or review the existing collection</Link></p>
+      <p><SettingsLink to="/settings/library/collection">Prepare or review the existing collection</SettingsLink></p>
       <Loaded query={settings} of="the Library settings">
         {(held) => (
           <>

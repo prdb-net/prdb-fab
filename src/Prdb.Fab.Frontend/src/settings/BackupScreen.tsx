@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 
+import { rememberExport } from './backupActivity.ts'
 import { exportBackup } from '../api/client.ts'
 import { Switch, formStyles } from '../ui/Form.tsx'
 import { Verdict } from '../ui/Verdict.tsx'
@@ -22,7 +23,10 @@ export function BackupScreen() {
   const [saved, setSaved] = useState<string | null>(null)
   const write = useMutation({
     mutationFn: exportBackup,
-    onSuccess: (name) => setSaved(name),
+    onSuccess: (name) => {
+      rememberExport()
+      setSaved(name)
+    },
   })
 
   return (

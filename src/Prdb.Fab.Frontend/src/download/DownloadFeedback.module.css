@@ -1,0 +1,45 @@
+.floating, .inline {
+  display: grid;
+  gap: .45rem;
+  max-height: 36dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.floating {
+  position: fixed;
+  right: .75rem;
+  top: calc(var(--nav-top, 0px) + .75rem);
+  width: min(23rem, calc(100vw - 1.5rem));
+  z-index: 45;
+  border-radius: var(--radius);
+  box-shadow: 0 .6rem 1.8rem var(--shadow);
+}
+.inline { max-height: 24dvh; }
+.receipt {
+  align-items: start;
+  background: var(--info-surface);
+  border: 1px solid var(--info-line);
+  border-radius: var(--radius);
+  display: grid;
+  font-size: .88rem;
+  gap: .5rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: .7rem .6rem .7rem .9rem;
+  overflow-wrap: anywhere;
+}
+.receipt strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.receipt p { color: var(--info-text); margin: .15rem 0 .3rem; }
+.receipt a { font-weight: 650; }
+.receipt button {
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--text-quiet);
+  cursor: pointer;
+  font-size: 1.3rem;
+  height: 2.5rem;
+  width: 2.5rem;
+}
+.receipt button:hover { color: var(--text); background: var(--surface-soft); }
+.unknown { border-color: var(--warn-text); background: var(--surface-raised); }
+.unknown p { color: var(--warn-text); }

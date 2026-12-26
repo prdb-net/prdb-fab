@@ -1,17 +1,20 @@
 import type { ReactNode } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router'
 
 import { readAccessState, readReviewQueueCount } from '../api/client.ts'
 import { accessStateKey } from '../access/state.ts'
 import { SettingsRail } from '../settings/SettingsRail.tsx'
+import { DownloadFeedback } from '../download/DownloadFeedback.tsx'
+import { PageScroll, returnPage, ReturnLink } from '../ui/navigation.tsx'
 import { BrandLogo } from '../ui/BrandLogo.tsx'
 import { useSfwMode } from './useSfwMode.ts'
 import styles from './Chrome.module.css'
 
 type IconName =
   | 'actors'
+  | 'dashboard'
   | 'download'
   | 'library'
   | 'log'
@@ -40,13 +43,20 @@ const discover: Destination[] = [
 ]
 
 const work: Destination[] = [
+  { label: 'Dashboard', to: '/dashboard', icon: 'dashboard' },
   { label: 'Downloads', to: '/downloads', icon: 'download' },
   { label: 'Library', to: '/library', icon: 'library' },
   { label: 'Review queue', to: '/review-queue', icon: 'review' },
   { label: 'Operation log', to: '/operation-log', icon: 'log' },
 ]
 
-const primaryMobile = [discover[0], discover[1], work[0], work[1]]
+const smallWindow = window.matchMedia('(max-width: 52rem)')
+function watchWidth(changed: () => void) {
+  smallWindow.addEventListener('change', changed)
+  return () => smallWindow.removeEventListener('change', changed)
+}
+
+const primaryMobile = [discover[0], discover[1], work[1], work[2]]
 
 /**
  * The way between the application's two bodies of work: discovering what to
@@ -58,6 +68,7 @@ const primaryMobile = [discover[0], discover[1], work[0], work[1]]
  */
 export function Chrome({ children }: { children: ReactNode }) {
   const sfw = useSfwMode()
+  const mobile = useSyncExternalStore(watchWidth, () => smallWindow.matches)
   const state = useQuery({ queryKey: accessStateKey, queryFn: readAccessState })
   const review = useQuery({
     queryKey: ['review-queue-count'],
@@ -72,8 +83,7 @@ export function Chrome({ children }: { children: ReactNode }) {
   const inSettings = location.pathname === '/settings' || location.pathname.startsWith('/settings/')
   const lastApplicationLocation = useRef('/')
   const carriedFrom = new URLSearchParams(location.search).get('from')
-  const returnTo = carriedFrom?.startsWith('/') && !carriedFrom.startsWith('//') && !carriedFrom.includes('\\') && !/^\/settings(?:[/?#]|$)/.test(carriedFrom)
-    ? carriedFrom : lastApplicationLocation.current
+  const returnTo = returnPage(carriedFrom)?.to ?? lastApplicationLocation.current
 
   useEffect(() => {
     lastApplicationLocation.current = inSettings ? returnTo : location.pathname + location.search + location.hash
@@ -86,7 +96,7 @@ export function Chrome({ children }: { children: ReactNode }) {
   const sheet = useRef<HTMLDivElement>(null)
   const reviewCount = Number(review.data?.open ?? 0)
 
-  useEffect(() => setMoreOpen(false), [location.pathname])
+  useEffect(() => setMoreOpen(false), [location.key, mobile])
 
   useEffect(() => {
     if (!moreOpen) return
@@ -129,15 +139,16 @@ export function Chrome({ children }: { children: ReactNode }) {
 
   return (
     <div className={`${styles.shell} ${sfw.enabled ? styles.sfw : ''}`}>
+      <PageScroll />
       <aside className={styles.sidebar}>
         <div className={styles.brandRow}>
           <Brand />
           <SfwButton enabled={sfw.enabled} onToggle={sfw.toggle} />
         </div>
         {inSettings ? <>
-          <Link className={styles.navLink} to={returnTo}>← Back to application</Link>
+          <ReturnLink className={styles.navLink} to={returnTo}>← Back to application</ReturnLink>
           <div className={styles.settingsHeading}>Settings</div>
-          <SettingsRail compact />
+          {!mobile && <SettingsRail />}
         </> : <>
         <nav aria-label="Primary navigation">
           <NavigationGroup
@@ -168,15 +179,17 @@ export function Chrome({ children }: { children: ReactNode }) {
         </>}
       </aside>
 
-      <header className={styles.mobileTop}>
+      <header className={styles.mobileTop} data-nav-top="">
         <Brand />
         <SfwButton enabled={sfw.enabled} onToggle={sfw.toggle} />
       </header>
 
-      <div className={styles.content}>{children}</div>
+      <DownloadFeedback>
+        <div className={styles.content}>{children}</div>
+      </DownloadFeedback>
 
-      <nav className={`${styles.mobileBottom} ${inSettings ? styles.settingsBottom : ''}`} aria-label={inSettings ? 'Settings controls' : 'Primary navigation'}>
-        {inSettings ? <Link className={styles.mobileLink} to={returnTo}>← Back to application</Link> : primaryMobile.map((destination) => (
+      <nav data-nav-bottom="" className={`${styles.mobileBottom} ${inSettings ? styles.settingsBottom : ''}`} aria-label={inSettings ? 'Settings controls' : 'Primary navigation'}>
+        {inSettings ? <ReturnLink className={styles.mobileLink} to={returnTo}>← Back to application</ReturnLink> : primaryMobile.map((destination) => (
           <DestinationLink
             destination={destination}
             activeTo={contextDestination}
@@ -235,7 +248,7 @@ export function Chrome({ children }: { children: ReactNode }) {
                 &times;
               </button>
             </header>
-            {inSettings ? <SettingsRail compact /> : <nav className={styles.sheetGrid} aria-label="All destinations">
+            {inSettings ? <SettingsRail /> : <nav className={styles.sheetGrid} aria-label="All destinations">
               <SheetGroup
                 activeTo={contextDestination}
                 label="Discover"
@@ -397,7 +410,7 @@ function DestinationLink({
 }
 
 function isMoreDestination(pathname: string): boolean {
-  return ['/wanted', '/sites', '/actors', '/review-queue', '/operation-log', '/status', '/settings'].some(
+  return ['/dashboard', '/wanted', '/sites', '/actors', '/review-queue', '/operation-log', '/status', '/settings'].some(
     (destination) => pathname === destination || pathname.startsWith(`${destination}/`),
   )
 }
@@ -438,6 +451,7 @@ function Icon({ name }: { name: IconName }) {
 
   return (
     <svg aria-hidden="true" className={styles.icon} viewBox="0 0 24 24">
+      {name === 'dashboard' && <path d="M3 4h7v10H3zM14 4h7v5h-7zM14 13h7v7h-7zM3 18h7v2H3z" {...common} />}
       {name === 'new' && <path d="m12 3 1.5 5.5L19 10l-5.5 1.5L12 17l-1.5-5.5L5 10l5.5-1.5L12 3Zm7 12 .6 2.4L22 18l-2.4.6L19 21l-.6-2.4L16 18l2.4-.6L19 15Z" fill="currentColor" />}
       {name === 'search' && <path d="m20 20-4.3-4.3m2.3-5.2a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z" {...common} />}
       {name === 'sites' && <path d="M4 4h6v6H4V4Zm10 0h6v6h-6V4ZM4 14h6v6H4v-6Zm10 0h6v6h-6v-6Z" {...common} />}

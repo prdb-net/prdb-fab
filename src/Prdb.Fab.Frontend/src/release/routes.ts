@@ -1,3 +1,5 @@
+import { withReturn } from '../ui/navigation.tsx'
+
 export type ReleaseAddress =
   | { video: string }
   | { site: string }
@@ -6,8 +8,8 @@ export type ReleaseAddress =
 /** The one Release route; only its local Catalogue context differs. */
 export function releasePath(context: ReleaseAddress, from?: string): string {
   const parameters = new URLSearchParams(context)
-  if (from) parameters.set('from', from)
-  return `/releases?${parameters}`
+  const path = `/releases?${parameters}`
+  return from ? withReturn(path, from) : path
 }
 
 export function videoReleasePath(prdbId: string, from?: string): string {

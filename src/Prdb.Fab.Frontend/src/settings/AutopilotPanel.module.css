@@ -6,6 +6,7 @@
 .steps li { align-items: center; color: var(--text-quiet); display: flex; gap: .5rem; font-size: .85rem; }
 .steps li[aria-current] { color: var(--accent); }
 .stepNumber { align-items: center; border: 1px solid currentColor; border-radius: 50%; display: inline-flex; flex: 0 0 1.7rem; height: 1.7rem; justify-content: center; }
+.ruleState { color: var(--info-text); font-size: .9rem; }
 .scope { color: var(--text-quiet); font-size: .9rem; line-height: 1.6; }
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; margin: 1rem 0; }
 .actions a { text-decoration: none; }

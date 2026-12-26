@@ -57,8 +57,15 @@ export function LibraryScreen() {
   })
   const data = library.data
   const total = Number(data?.total ?? 0)
-  const active = [site, actor, quality, confirmed].filter(Boolean).length
-  const filtered = Boolean(search) || active > 0
+  const filters = [
+    { key: 'search', label: search && `Title · ${search}` },
+    { key: 'site', label: site && `Site · ${data?.filters.sites.find((item) => String(item.id) === site)?.name ?? site}` },
+    { key: 'actor', label: actor && `Actor · ${data?.filters.actors.find((item) => String(item.id) === actor)?.name ?? actor}` },
+    { key: 'quality', label: quality && `Quality · ${quality}` },
+    { key: 'confirmed', label: confirmed && (confirmed === 'yes' ? 'Confirmed' : 'Not confirmed') },
+  ].filter((item) => item.label)
+  const active = filters.filter((item) => item.key !== 'search').length
+  const filtered = filters.length > 0
   // These filter options describe the whole held Library, not just this page.
   const hasHeldEntries = total > 0 || (data?.filters.qualities.length ?? 0) > 0
 
@@ -108,7 +115,17 @@ export function LibraryScreen() {
           </Filters>
         </div>
       )}
-      <Verification />
+      {filtered && (
+        <div aria-label="Active filters" className={styles.activeFilters} role="group">
+          {filters.map(({ key, label }) => (
+            <button aria-label={`Remove filter ${label}`} className={list.chip} key={key} onClick={() => filter(key, '')} type="button">
+              <span>{label}</span> <span aria-hidden="true">×</span>
+            </button>
+          ))}
+          <button className={styles.clear} onClick={() => change(noFilters)} type="button">Clear all</button>
+        </div>
+      )}
+      <Verification sort={sort} />
       <ListResults
         empty={hasHeldEntries ? <>
           <strong>Nothing in the Library matches.</strong>
@@ -141,7 +158,7 @@ export function LibraryScreen() {
  * ADR 0066's maintenance, in one line. What it found is worth seeing on every
  * visit; what it does and the way to ask for it are worth one click.
  */
-function Verification() {
+function Verification({ sort }: { sort: LibraryEntrySort }) {
   const cache = useQueryClient()
   const verification = useQuery({
     queryKey: ['library-verification'],
@@ -166,14 +183,19 @@ function Verification() {
   return (
     <>
       {total > 0 && (
-        <details className={styles.verification}>
+        <div className={styles.verification}>
+          {unconfirmed > 0 && (
+            <Link to={`/library?confirmed=no${sort === 'FiledAtDescending' ? '' : `&sort=${sort}`}`}>
+              {unconfirmed} {unconfirmed === 1 ? 'file' : 'files'} not confirmed
+            </Link>
+          )}
+          <details>
           <summary>
             <span role="status">
               {pending > 0
                 ? `Checking Library files: ${total - pending} of ${total}`
                 : 'Library files checked'}
-              {' · '}
-              {unconfirmed === 0 ? 'all confirmed' : `${unconfirmed} not confirmed`}
+              {unconfirmed === 0 && ' · all confirmed'}
             </span>
           </summary>
           <p>Checks run in the background. Files remain held and do not trigger replacement Downloads.</p>
@@ -185,7 +207,8 @@ function Verification() {
               Recheck all Library files
             </button>
           </div>
-        </details>
+          </details>
+        </div>
       )}
       {(verification.isError || recheck.isError) && (
         <p className={list.notice} role="alert">The Library check could not be read or requested. Please try again.</p>

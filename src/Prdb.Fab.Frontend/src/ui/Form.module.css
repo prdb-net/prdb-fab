@@ -31,6 +31,9 @@
 .hint code { overflow-wrap: anywhere; }
 
 .field {
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--control-height);
   background: var(--surface-raised);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -44,6 +47,8 @@
 }
 
 .button {
+  min-height: var(--control-height);
+  font-size: var(--control-size);
   align-self: flex-start;
   background: var(--surface-raised);
   border: 1px solid var(--border);
@@ -176,15 +181,29 @@
   leaving a dirty form.
 */
 .saveBar {
-  background: linear-gradient(to top, var(--surface) 70%, transparent);
-  bottom: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  bottom: var(--nav-bottom, env(safe-area-inset-bottom));
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem var(--gap);
   margin-top: 1.25rem;
-  padding: 1rem 0 0.25rem;
+  padding: 0.75rem 0;
   position: sticky;
+  z-index: 5;
 }
+
+.saveBar .button:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--chrome);
+  font-weight: 650;
+}
+
+.saveBar .button:not(:disabled):hover { background: var(--accent-bright); }
+.saveVerdict:empty { display: none; }
+.saveVerdict > :first-child { margin-top: 0; }
+.form :is(input, select, textarea) { scroll-margin-block: 5rem calc(var(--nav-bottom, 0px) + 6rem); }
 
 .saveState {
   align-self: center;

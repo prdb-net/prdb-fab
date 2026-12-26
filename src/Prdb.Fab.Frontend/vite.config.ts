@@ -9,6 +9,15 @@ export default defineConfig({
   build: {
     outDir: '../Prdb.Fab.Host/wwwroot',
     emptyOutDir: true,
+    // Hashed assets are immutable. Let a UI-only release reuse the browser's
+    // cached React, Router and Query code, with both scripts preloaded by Vite.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'vendor', test: /[\\/]node_modules[\\/]/ }],
+        },
+      },
+    },
   },
   server: {
     proxy: {

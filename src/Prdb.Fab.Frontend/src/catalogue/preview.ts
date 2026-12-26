@@ -19,6 +19,7 @@ export function usePreview() {
   const navigate = useNavigate()
   const location = useLocation()
   const open = parameters.get(previewParameter)
+  const fromGrid = (location.state as PreviewHistory | null)?.preview === true
 
   const openPreview = useCallback(
     (prdbId: string) => {
@@ -30,14 +31,14 @@ export function usePreview() {
       // rather than walking back through everything that was glanced at.
       navigate(
         { search: `?${next}` },
-        { replace: open !== null, state: { preview: true } satisfies PreviewHistory },
+        { replace: open !== null, state: { preview: open === null || fromGrid } satisfies PreviewHistory },
       )
     },
-    [navigate, open, parameters],
+    [fromGrid, navigate, open, parameters],
   )
 
   const closePreview = useCallback(() => {
-    if ((location.state as PreviewHistory | null)?.preview) {
+    if (fromGrid) {
       // Going back is what leaves no forward entry behind, so closing the sheet
       // and pressing back are the same act rather than two.
       navigate(-1)
@@ -50,7 +51,7 @@ export function usePreview() {
     const next = new URLSearchParams(parameters)
     next.delete(previewParameter)
     navigate({ search: next.size > 0 ? `?${next}` : '' }, { replace: true })
-  }, [location.state, navigate, parameters])
+  }, [fromGrid, navigate, parameters])
 
   return { open, openPreview, closePreview }
 }

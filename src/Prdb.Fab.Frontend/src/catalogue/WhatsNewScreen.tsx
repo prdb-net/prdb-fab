@@ -64,12 +64,16 @@ export function WhatsNewScreen() {
   return (
     <ListPage
       aside={newCount > 0 && (whole
-        ? <span className={styles.arrivals}>{newCount.toLocaleString('en')} new since your previous visit</span>
+        ? <span className={styles.arrivals}>{newCount.toLocaleString('en')} new across the Catalogue since your last visit</span>
         : <Link className={styles.arrivals} title="Show every Video, newest first" to="/?ready=false">
-            {newCount.toLocaleString('en')} new since you last saw all videos
+            {newCount.toLocaleString('en')} new across the Catalogue · View all
           </Link>)}
       busy={videos.isFetching}
-      count={videos.data && `${total.toLocaleString('en')} ${total === 1 ? 'video' : 'videos'}`}
+      count={videos.data && !videos.isPlaceholderData && [
+        total.toLocaleString('en'),
+        ready ? 'ready to download' : total === 1 ? 'video' : 'videos',
+        favourites ? 'from Favourites' : '',
+      ].filter(Boolean).join(' ')}
       title="What’s new"
     >
       <div className={list.controls}>

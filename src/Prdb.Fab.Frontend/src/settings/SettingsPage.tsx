@@ -1,5 +1,7 @@
 import { type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { ReturnLink } from '../ui/navigation.tsx'
+import { settingsDestination, settingsSearch } from './sections.ts'
 import { Link, Navigate, Outlet, useLocation } from 'react-router'
 
 import { readAccessState } from '../api/client.ts'
@@ -23,6 +25,11 @@ export function SettingsGate() {
   return <div className={styles.surface}><Outlet /></div>
 }
 
+export function SettingsLink({ to, children, className }: { to: string; children: ReactNode; className?: string }) {
+  const location = useLocation()
+  return <Link className={className} to={settingsDestination(to, location)}>{children}</Link>
+}
+
 /** One settings route: a header of its own, a way back, and its form. */
 export function SettingsPage({
   title,
@@ -41,15 +48,14 @@ export function SettingsPage({
   children: ReactNode
 }) {
   const location = useLocation()
-  const search = new URLSearchParams(location.search).get('from')
-  const parent = back ? { pathname: back, search: search ? `?from=${encodeURIComponent(search)}` : '' } : undefined
+  const parent = { pathname: back ?? '/settings', search: settingsSearch(location.search) }
 
   return (
     <main className={styles.screen}>
       <header className={styles.maskHeader}>
-        {parent && <Link className={styles.back} to={parent}>
+        <ReturnLink className={styles.back} to={parent}>
           &larr; {backLabel ?? 'Settings'}
-        </Link>}
+        </ReturnLink>
         {help ? <InfoHelp key={title} label={title} heading={<h1>{title}</h1>}>{help}</InfoHelp> : <h1>{title}</h1>}
         {lede && <p className={styles.lede}>{lede}</p>}
       </header>

@@ -87,26 +87,19 @@
   position: relative;
 }
 
-/* A card near the left edge of a narrow window opens its menu to the right.
-   Which card that is only the grid knows, so the grid sets these two. */
 .menu {
   background: var(--surface-soft);
   border: 1px solid var(--line-strong);
   border-radius: calc(var(--radius) + 2px);
   box-shadow: 0 0.7rem 1.7rem var(--shadow);
-  left: var(--menu-left, auto);
-  max-width: 16rem;
-  min-width: 11.5rem;
+  max-width: min(17rem, calc(100vw - 1rem));
+  min-width: min(12rem, calc(100vw - 1rem));
+  width: max-content;
   padding: 0.3rem;
-  position: absolute;
-  right: var(--menu-right, 0);
-  top: calc(100% + 0.4rem);
-  z-index: 10;
-}
-
-.menuAbove {
-  bottom: calc(100% + 0.5rem);
-  top: auto;
+  position: fixed;
+  overflow: auto;
+  overscroll-behavior: contain;
+  z-index: 50;
 }
 
 .menu a,
@@ -124,13 +117,12 @@
   padding: 0.45rem 0.6rem;
   text-align: left;
   text-decoration: none;
-  white-space: nowrap;
   width: 100%;
 }
 
 .menu span {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .menu a:hover,

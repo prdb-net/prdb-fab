@@ -8,6 +8,7 @@ import {
   setFavouriteActor,
   type ActorVideos,
 } from '../api/client.ts'
+import { returnPage, withReturn } from '../ui/navigation.tsx'
 import { releasePath } from '../release/routes.ts'
 import { PageLoading } from '../shell/LoadingScreen.tsx'
 import { InfoHelp } from '../ui/InfoHelp.tsx'
@@ -69,7 +70,7 @@ function ActorDirectory() {
                 key={actor.prdbId}
                 releasesTo={releasePath({ actor: actor.prdbId }, location.pathname + location.search)}
                 title={actor.name}
-                to={`/actors/${actor.prdbId}`}
+                to={withReturn(`/actors/${actor.prdbId}`, location.pathname + location.search)}
                 writeFavourite={(desired) => setFavouriteActor(actor.prdbId, desired)}
               />
             ))}
@@ -96,7 +97,7 @@ function ActorScreen({ id }: { id: string }) {
   const actor = answer.data?.actor
   return (
     <ContextPage
-      back={{ to: '/actors', label: 'All Actors' }}
+      back={returnPage(parameters.get('from')) ?? { to: '/actors', label: 'Actors' }}
       busy={answer.isFetching}
       detail={actor && <ActorProfileDetails actor={actor} />}
       favourite={actor && (

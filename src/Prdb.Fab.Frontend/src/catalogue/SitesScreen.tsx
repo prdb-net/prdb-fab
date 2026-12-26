@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useLocation, useParams } from 'react-router'
 
 import { listSites, readSite, setFavouriteSite } from '../api/client.ts'
+import { returnPage, withReturn } from '../ui/navigation.tsx'
 import { releasePath } from '../release/routes.ts'
 import { PageLoading } from '../shell/LoadingScreen.tsx'
 import { Icon } from '../ui/Icon.tsx'
@@ -94,7 +95,7 @@ function SiteDirectory() {
                 note={site.ignored && scope !== 'Ignored' ? 'Ignored' : undefined}
                 releasesTo={releasePath({ site: site.prdbId }, location.pathname + location.search)}
                 title={site.title}
-                to={`/sites/${site.prdbId}`}
+                to={withReturn(`/sites/${site.prdbId}`, location.pathname + location.search)}
                 unignore={site.ignored && <IgnoreSiteButton ignored site={site} />}
                 writeFavourite={(desired) => setFavouriteSite(site.prdbId, desired)}
               />
@@ -121,7 +122,7 @@ function SiteScreen({ id }: { id: string }) {
   const site = answer.data?.site
   return (
     <ContextPage
-      back={{ to: '/sites', label: 'All Sites' }}
+      back={returnPage(parameters.get('from')) ?? { to: '/sites', label: 'Sites' }}
       busy={answer.isFetching}
       detail={site && <>
         {site.ignored && (

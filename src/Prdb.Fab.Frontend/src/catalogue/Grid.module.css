@@ -1,4 +1,4 @@
-/* Column counts that divide a page of twenty-four, so that its last row is a
+/* Standard column counts that divide a page of twenty-four, so that its last row is a
    full one at every width. */
 .grid {
   --columns: 2;
@@ -29,6 +29,7 @@
 /* The way into a Preview or a page of its own. A control rather than a click
    handler on a span, so a keyboard reaches it and a screen reader names it. */
 .opener {
+  scroll-margin-block: calc(var(--nav-top, 0px) + 1rem) calc(var(--nav-bottom, 0px) + 4rem);
   background: none;
   border: 0;
   border-radius: 8px;
@@ -243,30 +244,47 @@
   width: 50%;
 }
 
-/* The first column is too near the edge for a menu that opens leftwards, so
-   each column count says which cards are in it. */
-@media (max-width: 37.5rem) {
-  .card:nth-child(2n + 1) { --menu-left: 0; --menu-right: auto; }
-}
 
 @media (min-width: 37.51rem) and (max-width: 67.49rem) {
   .grid { --columns: 3; gap: 1.4rem 0.85rem; }
   .portraits { --columns: 4; }
-  .card:nth-child(3n + 1) { --menu-left: 0; --menu-right: auto; }
 }
 
 @media (min-width: 67.5rem) and (max-width: 97.49rem) {
   .grid { --columns: 4; gap: 1.4rem 0.85rem; }
   .portraits { --columns: 6; }
-  .card:nth-child(4n + 1) { --menu-left: 0; --menu-right: auto; }
 }
 
 @media (min-width: 97.5rem) {
   .grid { --columns: 6; gap: 1.4rem 0.85rem; }
   .portraits { --columns: 8; }
-  .card:nth-child(6n + 1) { --menu-left: 0; --menu-right: auto; }
 }
 
+/* Compact adds columns only when the card still has room for its controls. */
+:global([data-card-size='Compact']) .grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+  gap: 1rem .65rem;
+}
+:global([data-card-size='Compact']) .card { gap: .3rem; }
+:global([data-card-size='Compact']) .title {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: .85rem;
+}
+:global([data-card-size='Compact']) .portraits {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.25rem), 1fr));
+}
+:global([data-card-size='Large']) .grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+}
+:global([data-card-size='Large']) .portraits {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+}
+@container (max-width: 20.7rem) {
+  .grid { --columns: 1; }
+}
 @media (prefers-reduced-motion: reduce) {
   .visual { transition: none; }
   .arriving { animation: none; }
