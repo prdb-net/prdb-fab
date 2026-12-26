@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router'
 
 import {
   readReportingSettings,
@@ -12,7 +11,7 @@ import { Loaded } from '../ui/Loaded.tsx'
 import { SaveBar } from '../ui/SaveBar.tsx'
 import { Verdict } from '../ui/Verdict.tsx'
 import { PublicationChannel } from '../onboarding/PublishingForm.tsx'
-import { SettingsPage } from './SettingsPage.tsx'
+import { SettingsLink, SettingsPage } from './SettingsPage.tsx'
 import styles from './Settings.module.css'
 
 export function ReportingScreen() {
@@ -152,7 +151,7 @@ function ReportingForm({ held }: { held: ReportingSettingsState }) {
             Library is asked for, and where an upload nobody can account for is
             decided. Two surfaces because they are two questions. */}
         <p className={styles.detail}>
-          Open <Link to="/settings/reporting/publications">Published previews</Link> to
+          Open <SettingsLink to="/settings/reporting/publications">Published previews</SettingsLink> to
           track submissions, request previews for existing Library files, or
           review submissions with an unknown outcome.
         </p>

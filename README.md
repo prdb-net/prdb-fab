@@ -40,13 +40,13 @@ queue** with the reason and available evidence.
 
 | Feature | What it does for you |
 | --- | --- |
-| **Discover what you want** | Browse new videos, Sites and Actors with artwork and previews. Manage your favourites and Wanted list through your prdb account. |
+| **Discover what you want** | Browse Videos, Sites and Actors in three card sizes. Step through previews without leaving the grid. Manage your favourites and Wanted list through your prdb account. |
 | **Find and choose releases** | Search across your Newznab indexers, compare releases and see identification confidence before downloading. Download from a catalogue card or pick an exact release. |
 | **Let Wanted do the work** | Prepare your existing collection, then automatically download a fixed selection of up to 100 recent missing Wanted videos and new recent additions. Custom rules remain available. |
 | **Follow every download** | Track SABnzbd progress and failures in one place. If a release fails, prdb-fab can try another within its retry limit. |
 | **Build a Jellyfin library** | Identified files move into organised folders with metadata and artwork. Metadata corrections from prdb keep the library up to date. |
 | **Keep control of your files** | Review unidentified files and duplicates before deciding what happens to them. Different qualities can share one library entry; duplicates are never silently deleted. |
-| **See what is happening** | Downloads, Status and the Operation log explain progress, waiting work and file changes. The browser interface adapts to desktop and mobile, with an SFW switch to blur artwork. |
+| **See what is happening** | The Dashboard shows recent arrivals, Download activity, Wanted progress and files waiting for review. Status points you to problems and their fixes. An SFW switch blurs artwork on desktop and mobile. |
 | **Take your setup with you** | Export settings and library records to one backup file, then restore on a fresh installation with new storage paths. |
 
 ## Get started
@@ -68,7 +68,7 @@ Save this as `compose.yaml`, or use the repository's
 ```yaml
 services:
   prdb-fab:
-    image: prdbnet/prdb-fab:0.27.0
+    image: prdbnet/prdb-fab:0.28.0
     container_name: prdb-fab
     restart: unless-stopped
     ports:
@@ -115,6 +115,11 @@ Open **What's new** or **Wanted** and choose a video. Use **Download** for the
 preferred available release, or open **Releases** to compare and choose one.
 The initial catalogue and indexer sync runs in the background; **Status** shows
 its progress. Use **Search Indexers** on a video to request a search.
+
+**What's new** stays the start page. Open **Dashboard** from the sidebar or
+**More** on a phone to follow your Downloads and see what reached the Library.
+The seven-day chart counts attempts still in your local Download history by
+UTC date. The **Review queue** count opens the files waiting for a decision.
 
 Fresh setup prepares the existing collection before starting **Recent Wanted
 autopilot**. Review the proposed moves on Wanted; approved files leave their

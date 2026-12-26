@@ -1,9 +1,17 @@
 /* What every list in the application is framed by: its page, its controls, its
    pager, and the states a read can be in. The cards inside are Grid's. */
 .page {
+  container-type: inline-size;
   margin: 0 auto;
   max-width: var(--page-width);
-  padding: 1rem 1rem 3rem;
+  padding: var(--page-padding);
+}
+
+.back {
+  color: var(--text-quiet);
+  display: inline-block;
+  font-size: .9rem;
+  margin-bottom: .65rem;
 }
 
 .heading {
@@ -16,7 +24,6 @@
 }
 
 .heading h1 {
-  font-size: 1.35rem;
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -24,6 +31,31 @@
 .count {
   color: var(--text-quiet);
   font-size: 0.85rem;
+}
+
+.size {
+  align-items: center;
+  display: flex;
+  position: relative;
+}
+.count + .size, .heading > :first-child + .size { margin-left: auto; }
+.size svg { color: var(--text-quiet); left: .65rem; pointer-events: none; position: absolute; }
+.size select {
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  cursor: pointer;
+  font-size: .85rem;
+  min-height: var(--control-height);
+  padding: .35rem .5rem .35rem 2rem;
+}
+.size select:hover { border-color: var(--line-strong); }
+@container (max-width: 39rem) {
+  .heading .size { margin-left: auto; }
+  .heading .count, .heading .aside { order: 1; }
+  .heading .aside { margin-left: 0; }
+  .heading .count { flex-basis: 100%; }
 }
 
 .aside {
@@ -77,13 +109,15 @@
   border-radius: var(--radius);
   color: var(--text);
   font-size: 0.85rem;
-  min-height: 44px;
+  min-height: var(--control-height);
   min-width: 0;
   padding: 0.5rem 0.7rem;
 }
 
+.field { font-size: var(--field-size, var(--control-size)); }
 .button,
 .chip {
+  font-size: var(--control-size);
   cursor: pointer;
 }
 
@@ -120,9 +154,9 @@
 }
 
 .chip[aria-pressed='true'] {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
+  background: var(--info-surface);
+  border-color: var(--info-line);
+  color: var(--info-text);
 }
 
 /* Two answers to one question, of which one always holds. */

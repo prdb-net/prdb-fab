@@ -30,6 +30,7 @@ import { CollectionScreen } from './settings/CollectionScreen.tsx'
 import { AutomationScreen } from './settings/AutomationScreen.tsx'
 import { DownloadSettingsScreen } from './settings/DownloadSettingsScreen.tsx'
 import { Chrome } from './shell/Chrome.tsx'
+import { DashboardScreen } from './dashboard/DashboardScreen.tsx'
 import { ReleaseScreen } from './release/ReleaseScreen.tsx'
 import { DownloadsScreen } from './download/DownloadsScreen.tsx'
 import { LibraryScreen } from './filing/LibraryScreen.tsx'
@@ -82,6 +83,7 @@ function DocumentTitle() {
 
 function pageTitle(pathname: string): string {
   if (pathname === '/') return 'What’s new'
+  if (pathname === '/dashboard') return 'Dashboard'
   if (pathname === '/wanted') return 'Wanted'
   if (pathname === '/search') return 'Search'
   if (pathname === '/sites') return 'Sites'
@@ -136,6 +138,7 @@ createRoot(document.getElementById('root')!).render(
           <Chrome>
             <Routes>
               <Route path="/" element={<Landing />} />
+              <Route path="/dashboard" element={<DashboardScreen />} />
               <Route path="/onboarding/:step" element={<OnboardingScreen />} />
               {/* ADR 0010's last step lands here, which is what makes onboarding
                   lead to a first download rather than to a page saying it could. */}

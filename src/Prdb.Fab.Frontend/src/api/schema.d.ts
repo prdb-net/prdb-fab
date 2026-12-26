@@ -357,7 +357,37 @@ export interface components {
       sabnzbdLastSuccessAt: null | string
       sabnzbdLastCheckOutcome: null | components["schemas"]["SabnzbdConnectionOutcome"]
     }
+    DashboardArrival: {
+      videoId: string
+      artworkId: number | string
+      title: string
+      site: null | string
+      filedAt: string
+      qualities: string[]
+      catalogueNotice: null | string
+    }
+    DashboardDownload: {
+      id: string
+      title: string
+      submissionState: components["schemas"]["DownloadSubmissionState"]
+      lastSabnzbdStatus: null | string
+      createdAt: string
+    }
+    DashboardState: {
+      outstanding: number | string
+      awaitingCollection: number | string
+      activeDownloads: components["schemas"]["DashboardDownload"][]
+      waitingForReview: number | string
+      wanted: number | string
+      heldWanted: number | string
+      recent: components["schemas"]["DashboardArrival"][]
+      downloadsByDay: components["schemas"]["DownloadDay"][]
+    }
     DownloadCause: "Rejected" | "Failed" | "Unusable" | "Vanished" | "Abandoned" | "Empty" | null
+    DownloadDay: {
+      date: string
+      count: number | string
+    }
     DownloadIndexer: {
       id: string
       name: string
@@ -448,6 +478,7 @@ export interface components {
       failed: number | string
       abandoned: number | string
     }
+    DownloadSubmissionState: "Submitted" | "Pending" | "Submitting" | "Unknown"
     DownloadVerdict: {
       outcome: components["schemas"]["DownloadOutcome"]
       downloadId: string
@@ -466,6 +497,7 @@ export interface components {
       submittedName: string
       size: null | number | string
       nzoId: null | string
+      submissionState: components["schemas"]["DownloadSubmissionState"]
       state: components["schemas"]["DownloadState"]
       cause: null | components["schemas"]["DownloadCause"]
       lastSabnzbdStatus: null | string
@@ -928,6 +960,7 @@ export interface components {
       rankingExclusion: null | components["schemas"]["ReleaseExclusion"]
       applicableRules: components["schemas"]["ApplicableAutomationRule"][]
       automaticDecisionReason: null | components["schemas"]["AutomationDecisionReason"]
+      qualityHint?: null | string
     }
     ReportingSettingsRequest: {
       reportFulfilments: boolean

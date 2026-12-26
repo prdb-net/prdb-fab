@@ -26,6 +26,7 @@ using Prdb.Fab.Infrastructure.Access;
 using Prdb.Fab.Infrastructure.Acquisition;
 using Prdb.Fab.Infrastructure.Automation;
 using Prdb.Fab.Infrastructure.Backup;
+using Prdb.Fab.Infrastructure.Dashboard;
 using Prdb.Fab.Infrastructure.Filing;
 using Prdb.Fab.Infrastructure.Connections;
 using Prdb.Fab.Infrastructure.Persistence;
@@ -59,6 +60,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 
 builder.Services.AddFabPersistence(dataDirectory);
 builder.Services.AddFabScheduling();
+builder.Services.AddScoped<DashboardOverview>();
 builder.Services.AddFabAccess();
 builder.Services.AddFabConnections(builder.Configuration["Prdb:BaseUrl"]);
 builder.Services.AddFabReleaseDiscovery();
@@ -230,6 +232,10 @@ app.MapReporting();
 app.MapPublications();
 
 app.MapStatus();
+
+app.MapGet("/api/dashboard", async (DashboardOverview dashboard, CancellationToken cancellationToken) =>
+    TypedResults.Ok(await dashboard.ReadAsync(cancellationToken)))
+    .WithTags("Dashboard");
 
 app.MapBackup();
 

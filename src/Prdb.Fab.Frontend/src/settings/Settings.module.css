@@ -2,7 +2,7 @@
 .surface {
   margin: 0 auto;
   max-width: 74rem;
-  padding: 1.5rem 1rem 4rem;
+  padding: var(--page-padding);
 }
 
 .rail {
@@ -54,14 +54,6 @@
 }
 
 .railLabel {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.railHolds {
-  color: var(--text-quiet);
-  font-size: 0.8rem;
-  grid-column: 2;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -177,9 +169,6 @@
   border-bottom: none;
 }
 
-/* Summaries live on the overview and forms; the shell stays easy to scan. */
-.compact .railHolds { display: none; }
-
 @media (max-width: 52rem) {
   .screen { max-width: none; }
 }
@@ -268,16 +257,40 @@
 }
 
 .railBrake { background: #d6a552; color: #15191f; }
-.setupCards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin-bottom: 2rem; }
-.setupCards a { background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; text-decoration: none; }
-.setupCards a:hover { border-color: var(--accent); }
-.setupCards strong, .setupCards span { display: block; }
-.setupCards strong { color: var(--text); margin-bottom: .35rem; }
-.setupCards span { color: var(--text-quiet); font-size: .85rem; overflow-wrap: anywhere; }
+.overview { container-type: inline-size; }
+.setupSection { margin: 0 0 1.55rem; }
+.setupSection h2 { font-size: 1.05rem; margin: 0 0 .55rem; }
+.setupCards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; }
+.setupCards a {
+  align-items: start;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-quiet);
+  display: grid;
+  gap: .65rem;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding: .95rem;
+  text-decoration: none;
+}
+.setupCards a:hover { border-color: var(--accent); background: var(--surface-soft); }
+.cardIcon { color: var(--accent); display: inline-flex; padding-top: .12rem; }
+.setupCards strong { color: var(--text); display: block; margin-bottom: .2rem; }
+.setupCards span { overflow-wrap: anywhere; }
+.setupCards span span { display: block; font-size: .85rem; }
+.setupCards a > :last-child { font-size: 1.15rem; line-height: 1.25; }
+@container (max-width: 53rem) {
+  .setupCards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 34rem) {
+  .setupCards { grid-template-columns: 1fr; gap: .4rem; }
+  .setupCards a { padding: .75rem; }
+  .setupSection { margin-bottom: 1.2rem; }
+}
 .settingConditions details { border-top: 1px solid var(--border); padding: .85rem 0; }
 .settingConditions summary { cursor: pointer; }
 .settingConditions summary span { color: var(--text-quiet); font-size: .8rem; margin-left: .5rem; }
-@media (max-width: 600px) { .setupCards { grid-template-columns: 1fr; } }
+
 
 .railSection {
   color: var(--text-quiet);

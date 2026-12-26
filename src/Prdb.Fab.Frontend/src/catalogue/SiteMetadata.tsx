@@ -1,3 +1,4 @@
+import { useId, useState } from 'react'
 import { InfoHelp } from '../ui/InfoHelp.tsx'
 import styles from './SiteMetadata.module.css'
 import type { VideoPreview } from '../api/client.ts'
@@ -31,5 +32,22 @@ export function SiteMetadataView({ metadata }: { metadata?: VideoPreview['siteMe
 
 /** Descriptions are text, including when upstream supplies markup. */
 export function VideoDescription({ description }: { description?: string | null }) {
-  return description?.trim() ? <InfoHelp label="Video description"><p className={styles.description}>{description}</p></InfoHelp> : null
+  const [expanded, setExpanded] = useState(false)
+  const id = useId()
+  const text = description?.trim()
+  if (!text) return null
+  const summary = text.replace(/\s+/g, ' ')
+  const long = text.length > 240 || text.split('\n').length > 4
+  return (
+    <section aria-label="Video description">
+      <p className={styles.description} id={id}>
+        {long && !expanded ? summary.length > 240 ? summary.slice(0, 237).trimEnd() + '…' : summary : text}
+      </p>
+      {long && (
+        <button aria-controls={id} aria-expanded={expanded} className={styles.expand} onClick={() => setExpanded(!expanded)} type="button">
+          {expanded ? 'Show less' : 'Read full description'}
+        </button>
+      )}
+    </section>
+  )
 }

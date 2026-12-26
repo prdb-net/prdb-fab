@@ -1,15 +1,17 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { approveCollection, readCollectionPreview, startCollection, retryCollection, type CollectionPreviewPage } from '../api/client.ts'
 import { ConfirmationDialog } from '../ui/ConfirmationDialog.tsx'
 import { Field, formStyles } from '../ui/Form.tsx'
 import { Verdict } from '../ui/Verdict.tsx'
-import { SettingsPage } from './SettingsPage.tsx'
+import { SettingsLink, SettingsPage } from './SettingsPage.tsx'
 import { AutopilotPanel } from './AutopilotPanel.tsx'
 import styles from './CollectionScreen.module.css'
 
 export function CollectionScreen() {
+  const source = new URLSearchParams(useLocation().search)
+  const viaAutomation = source.get('via') === 'automation' || source.get('from') === '/settings/automation'
   const [page, setPage] = useState(1)
   const [directories, setDirectories] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -39,7 +41,9 @@ export function CollectionScreen() {
   const empty = held !== undefined && Number(held.total) === 0
   const usable = held?.phase === 'Preview' && !held.error
   return (
-    <SettingsPage title="Prepare the existing collection" back="/settings/library" backLabel="Library settings"
+    <SettingsPage title="Prepare the existing collection"
+      back={viaAutomation ? '/settings/automation' : '/settings/library'}
+      backLabel={viaAutomation ? 'Automation' : 'Library settings'}
       lede="Review the files already on disk before Wanted automation starts.">
       {preview.isPending && <p>Reading collection preparation…</p>}
       {preview.isError && <Verdict tone="refusal">Could not read collection preparation. Reload to try again.</Verdict>}
@@ -60,7 +64,7 @@ export function CollectionScreen() {
           <h2>Checking for existing files</h2>
           <p>No files to import have been found so far. The check is still running and this page updates automatically.</p>
           <p>If there are no files to import, preparation finishes automatically. There is nothing to approve or click. You can leave this page while the check continues.</p>
-          <Link to="/settings/automation">View automatic download status</Link>
+          <SettingsLink to="/settings/automation">View automatic download status</SettingsLink>
         </div>}
         {held.phase === 'Ready' && <>
           <Verdict tone="done">{empty
@@ -94,7 +98,7 @@ export function CollectionScreen() {
           <button className={formStyles.button} disabled={page * Number(held.pageSize) >= Number(held.total)} onClick={() => { setPage(page + 1); setSelected(new Set()) }}>More files</button>
         </nav>}
       </>}
-      <p><Link to="/settings/library/collection/undo">Review or return imported files to their original paths</Link></p>
+      <p><SettingsLink to="/settings/library/collection/undo">Review or return imported files to their original paths</SettingsLink></p>
       {held && <section aria-label="Import storage">
         <h2>Storage for the remaining import</h2>
         <p>Up to {(Number(held.storage.requiredCopyBytes) / 1024 ** 3).toFixed(2)} GiB of additional space for copies.

@@ -69,6 +69,7 @@ export function ReviewQueueScreen() {
     await Promise.all([
       queries.invalidateQueries({ queryKey: ['review-queue'] }),
       queries.invalidateQueries({ queryKey: ['review-queue-count'] }),
+      queries.invalidateQueries({ queryKey: ['dashboard'] }),
     ])
   }
   const failed = (error: unknown) => setFeedback({ tone: 'error', text: messageOf(error) })
@@ -168,20 +169,24 @@ export function ReviewQueueScreen() {
           indeterminate={!allSelected && chosen.length > 0}
           onChange={() => setSelected(allSelected ? [] : selectable)}
         />
-        {proposed.length > 0 ? `Select all ${proposed.length} to confirm` : 'Select page'}
+        {proposed.length > 0 ? `Select ${proposed.length} proposal${proposed.length === 1 ? '' : 's'}` : 'Select page'}
       </label>
-      {proposed.length > 0 && <button className={`${styles.button} ${styles.confirmButton}`} disabled={!canConfirm || busy} onClick={() => confirm.mutate(chosen)} type="button">
-        {confirm.isPending ? 'Confirming…' : canConfirm ? `Confirm ${chosen.length}` : 'Confirm selected'}
-      </button>}
-      {chosen.length > 0 && !canConfirm && proposed.length > 0 && <span className={styles.quiet}>The selection includes files without one proposed Video.</span>}
-      <div className={`${styles.selectionActions} ${styles.selectionRest}`}>
-        <button className={styles.button} disabled={chosen.length === 0 || busy} onClick={() => dismiss.mutate(selected)} type="button">
-          {dismiss.isPending ? 'Dismissing…' : 'Dismiss'}
-        </button>
-        <button className={`${styles.button} ${styles.dangerButton}`} disabled={chosen.length === 0 || busy} onClick={() => previewDelete.mutate(selected)} type="button">
-          {previewDelete.isPending ? 'Checking files…' : 'Delete…'}
-        </button>
-      </div>
+      <span className={styles.selectionCount} role="status">{chosen.length} selected</span>
+      {chosen.length > 0 && <>
+        <button type="button" className={styles.clearSelection} disabled={busy} onClick={() => setSelected([])}>Clear</button>
+        {!canConfirm && proposed.length > 0 && <span className={styles.quiet}>Only proposed matches can be confirmed together.</span>}
+        <div className={styles.selectionActions}>
+          {canConfirm && <button className={`${styles.button} ${styles.confirmButton}`} disabled={busy} onClick={() => confirm.mutate(chosen)} type="button">
+            {confirm.isPending ? 'Confirming…' : `Confirm ${chosen.length}`}
+          </button>}
+          <button className={styles.button} disabled={busy} onClick={() => dismiss.mutate(chosen.map((entry) => entry.id))} type="button">
+            {dismiss.isPending ? 'Dismissing…' : 'Dismiss'}
+          </button>
+          <button className={`${styles.button} ${styles.dangerButton}`} disabled={busy} onClick={() => previewDelete.mutate(chosen.map((entry) => entry.id))} type="button">
+            {previewDelete.isPending ? 'Checking files…' : 'Delete…'}
+          </button>
+        </div>
+      </>}
     </div>}
 
     {feedback && <p className={feedback.tone === 'error' ? styles.error : styles.notice} role="status">{feedback.text}</p>}
@@ -257,25 +262,35 @@ function ReviewRow({ entry, selected, busy, openTo, onSelect, onConfirm }: {
         : <span className={`${styles.reviewArtwork} ${styles.reviewArtworkAbsent}`}>No artwork</span>}
     </div>}
     <div className={styles.reviewRowBody}>
-      {entry.video && <div>
+      {entry.video && <div className={styles.reviewTitle}>
         <h2><Link preventScrollReset to={openTo}>{entry.video.title}</Link></h2>
-        <p>{[entry.video.site, entry.video.releaseDate ? formatDate(entry.video.releaseDate) : null, consensus(entry.video)].filter(Boolean).join(' · ')}</p>
+        <p>{[entry.video.site, entry.video.releaseDate ? formatDate(entry.video.releaseDate) : null].filter(Boolean).join(' · ')}</p>
       </div>}
       <div className={styles.reviewRowFile}>
         {entry.video ? <strong>{entry.fileName}</strong> : <h2><Link preventScrollReset to={openTo}>{entry.fileName}</Link></h2>}
         <p>{fileFacts(entry)}</p>
       </div>
+      <RuntimeComparison entry={entry} />
       <ContactSheet entry={entry} />
     </div>
     <div className={styles.reviewRowActions}>
-      <span className={`${styles.badge} ${proposal ? styles.proposalBadge : styles.reasonBadge}`}>{standing(entry)}</span>
-      {proposal && entry.matchedBy && <small>by {matchedByLabel(entry.matchedBy)}</small>}
-      {proposal && entry.filedFile && <small className={styles.reviewRowWarning}>Already in Library at {entry.filedFile.quality}</small>}
-      {entry.video?.catalogueNotice && <small className={styles.reviewRowWarning}>No longer available at prdb</small>}
+      <div className={styles.reviewMatch}>
+        <span className={`${styles.badge} ${proposal ? styles.proposalBadge : styles.reasonBadge}`}>{standing(entry)}</span>
+        {proposal && entry.matchedBy && <small>by {matchedByLabel(entry.matchedBy)}</small>}
+        {proposal && entry.filedFile && <small className={styles.reviewRowWarning}>Already in Library at {entry.filedFile.quality}</small>}
+        {entry.video?.catalogueNotice && <small className={styles.reviewRowWarning}>No longer available at prdb</small>}
+      </div>
       {proposal && <button aria-label={`Confirm ${entry.fileName} as ${entry.video!.title}`} className={`${styles.button} ${styles.primaryButton}`} disabled={busy} onClick={onConfirm} type="button">Confirm</button>}
       <Link className={styles.button} preventScrollReset to={openTo}>{proposal ? 'Details' : entry.group === 'Candidates' ? 'Choose Video' : entry.actingAction === 'FileAs' ? 'Search prdb' : 'Decide'}</Link>
     </div>
   </article>
+}
+
+function RuntimeComparison({ entry }: { entry: ReviewQueueEntry }) {
+  return <dl className={styles.runtimes} aria-label="Runtime comparison">
+    <div><dt>File</dt><dd>{entry.runtimeSeconds != null ? formatDuration(Number(entry.runtimeSeconds)) : 'Unknown'}</dd></div>
+    {entry.video && <div><dt>prdb</dt><dd>{consensus(entry.video) ?? 'Unknown'}</dd></div>}
+  </dl>
 }
 
 function ReviewDetail({
@@ -332,13 +347,13 @@ function ReviewDetail({
       </div>
     </section>
 
+    <RuntimeComparison entry={entry} />
     <section className={styles.identityComparison}>
       <div>
         <span className={styles.comparisonLabel}>What arrived</span>
         <h2>{entry.fileName}</h2>
         <dl className={styles.comparisonFacts}>
           <ComparisonFact label="Folder">{parentDirectoryName(entry.path)}</ComparisonFact>
-          <ComparisonFact label="Runtime">{entry.runtimeSeconds != null ? formatDuration(Number(entry.runtimeSeconds)) : 'Unknown'}</ComparisonFact>
           <ComparisonFact label="File">{[entry.quality, entry.width && entry.height ? `${entry.width}×${entry.height}` : null, entry.videoCodec ? codecLabel(entry.videoCodec) : null, formatBytes(entry.sizeBytes)].filter(Boolean).join(' · ')}</ComparisonFact>
           <ComparisonFact label="Release">{entry.release}</ComparisonFact>
           <ComparisonFact label="Download">{entry.download?.name ?? "Existing collection"}</ComparisonFact>
@@ -352,7 +367,6 @@ function ReviewDetail({
         <dl className={styles.comparisonFacts}>
           <ComparisonFact label="Site">{entry.video?.site ?? 'Unknown'}</ComparisonFact>
           <ComparisonFact label="Released">{entry.video?.releaseDate ? formatDate(entry.video.releaseDate) : 'Unknown'}</ComparisonFact>
-          <ComparisonFact label="Runtime">{(entry.video && consensus(entry.video)) ?? 'Unknown'}</ComparisonFact>
           <ComparisonFact label="Identification">{entry.confidence ? `${confidenceLabel(entry.confidence)}${entry.matchedBy ? ` · by ${matchedByLabel(entry.matchedBy)}` : ''}` : 'None'}</ComparisonFact>
         </dl>
       </div>
@@ -451,6 +465,7 @@ function takeDecodeTurn(start: () => void): () => void {
 
 function ContactSheet({ entry }: { entry: ReviewQueueEntry }) {
   const frame = useRef<HTMLSpanElement>(null)
+  const [enlarged, setEnlarged] = useState(false)
   const [near, setNear] = useState(false)
   const [turn, setTurn] = useState(false)
   const [outcome, setOutcome] = useState<'pending' | 'shown' | 'failed'>('pending')
@@ -476,9 +491,19 @@ function ContactSheet({ entry }: { entry: ReviewQueueEntry }) {
     return <span className={styles.contactSheetAbsent}>{entry.isOnDisk ? 'Visual preview unavailable' : 'File missing'}</span>
   }
 
-  return <span className={styles.contactSheet} ref={frame}>
-    {(turn || outcome === 'shown') && <img src={reviewContactSheetUrl(entry.id)} alt={`Five frames sampled from ${entry.fileName}`} onLoad={() => setOutcome('shown')} onError={() => setOutcome('failed')} />}
-    {outcome === 'shown' && <span aria-hidden="true"><small>10%</small><small>30%</small><small>50%</small><small>70%</small><small>90%</small></span>}
+  return <span className={styles.frames} ref={frame} tabIndex={enlarged ? 0 : undefined}>
+    <button
+      className={styles.contactSheet}
+      type="button"
+      aria-pressed={enlarged}
+      aria-label={`Enlarge five frames from ${entry.fileName} · 10% 30% 50% 70% 90%`}
+      title={enlarged ? 'Show all five frames' : 'Enlarge five frames'}
+      disabled={outcome !== 'shown'}
+      onClick={() => setEnlarged(!enlarged)}
+    >
+      {(turn || outcome === 'shown') && <img src={reviewContactSheetUrl(entry.id)} alt={`Five frames sampled from ${entry.fileName}`} onLoad={() => setOutcome('shown')} onError={() => setOutcome('failed')} />}
+      {outcome === 'shown' && <span aria-hidden="true"><small>10%</small><small>30%</small><small>50%</small><small>70%</small><small>90%</small></span>}
+    </button>
   </span>
 }
 
@@ -717,7 +742,6 @@ function confirmed(answer: ReviewConfirmVerdict): Feedback {
 
 function fileFacts(entry: ReviewQueueEntry) {
   return [
-    entry.runtimeSeconds != null ? formatDuration(Number(entry.runtimeSeconds)) : 'Unknown runtime',
     entry.quality,
     entry.videoCodec ? codecLabel(entry.videoCodec) : null,
     formatBytes(entry.sizeBytes),

@@ -6,6 +6,7 @@ using Prdb.Fab.Infrastructure.Sync;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 
 using Prdb.Fab.Infrastructure.Connections;
 using Prdb.Fab.Infrastructure.Persistence;
@@ -20,7 +21,7 @@ public sealed class AccountPreferenceRouteTests
     public async Task Catalogue_preferences_write_prdb_then_project_locally_and_delete_is_idempotent()
     {
         var prdb = new PreferenceApi();
-        await using var application = new FabApplication().Answering(FabTransports.Prdb, prdb);
+        await using var application = Application(prdb);
         using var client = await application.SignedInClientAsync();
         var ids = await SeedAsync(application);
 
@@ -47,7 +48,7 @@ public sealed class AccountPreferenceRouteTests
     public async Task A_site_is_ignored_and_unignored_at_prdb()
     {
         var prdb = new PreferenceApi();
-        await using var application = new FabApplication().Answering(FabTransports.Prdb, prdb);
+        await using var application = Application(prdb);
         using var client = await application.SignedInClientAsync();
         var ids = await SeedAsync(application);
         var path = $"/api/catalogue/sites/{ids.Site}/ignored";
@@ -71,7 +72,7 @@ public sealed class AccountPreferenceRouteTests
     public async Task A_failed_remote_write_leaves_the_previous_local_state_unchanged()
     {
         var prdb = new PreferenceApi { PostStatus = HttpStatusCode.ServiceUnavailable };
-        await using var application = new FabApplication().Answering(FabTransports.Prdb, prdb);
+        await using var application = Application(prdb);
         using var client = await application.SignedInClientAsync();
         var ids = await SeedAsync(application);
 
@@ -92,7 +93,7 @@ public sealed class AccountPreferenceRouteTests
     public async Task Conflict_codes_explain_the_actual_refusal_without_projecting_success(string? code, string expected, bool wanted)
     {
         var prdb = new PreferenceApi { PostStatus = HttpStatusCode.Conflict, Code = code };
-        await using var application = new FabApplication().Answering(FabTransports.Prdb, prdb);
+        await using var application = Application(prdb);
         using var client = await application.SignedInClientAsync();
         var ids = await SeedAsync(application);
         var verdict = await WriteAsync(client, wanted ? $"/api/catalogue/wanted/{ids.Video}" : $"/api/catalogue/sites/{ids.Site}/favourite");
@@ -108,7 +109,7 @@ public sealed class AccountPreferenceRouteTests
     public async Task A_permanent_pending_Wanted_refusal_is_blocked_with_its_reason_and_does_not_retry()
     {
         var prdb = new PreferenceApi { PostStatus = HttpStatusCode.Conflict, Code = "site_ignored" };
-        await using var application = new FabApplication().Answering(FabTransports.Prdb, prdb);
+        await using var application = Application(prdb);
         using var client = await application.SignedInClientAsync();
         var ids = await SeedAsync(application);
         await using (var scope = application.Services.CreateAsyncScope())
@@ -135,7 +136,7 @@ public sealed class AccountPreferenceRouteTests
     public async Task A_rate_limited_pending_intent_remains_pending_and_keeps_the_deferred_outcome()
     {
         var prdb = new PreferenceApi { PostStatus = HttpStatusCode.TooManyRequests };
-        await using var application = new FabApplication().Answering(FabTransports.Prdb, prdb);
+        await using var application = Application(prdb);
         using var client = await application.SignedInClientAsync();
         var ids = await SeedAsync(application);
         await using var scope = application.Services.CreateAsyncScope();
@@ -148,6 +149,12 @@ public sealed class AccountPreferenceRouteTests
         Assert.False((await context.AccountPreferenceWrites.SingleAsync(TestContext.Current.CancellationToken)).Blocked);
         Assert.True(await context.WantedVideos.AnyAsync(TestContext.Current.CancellationToken));
     }
+
+    // The test drives the preference routine explicitly. A background Sync
+    // tick must not race the assertions against the same prdb transport.
+    private static FabApplication Application(PreferenceApi prdb) =>
+        new FabApplication().WithTime(new FakeTimeProvider(DateTimeOffset.UtcNow))
+            .Answering(FabTransports.Prdb, prdb);
 
     private static async Task<Ids> SeedAsync(FabApplication application)
     {

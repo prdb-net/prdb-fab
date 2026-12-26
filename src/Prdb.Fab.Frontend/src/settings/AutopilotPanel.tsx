@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { readAutopilot, readAutopilotSelection, switchAutopilot } from '../api/client.ts'
 import { CollectionSetupForm } from '../onboarding/CollectionSetupForm.tsx'
 import { formStyles } from '../ui/Form.tsx'
 import { Verdict } from '../ui/Verdict.tsx'
+import { settingsDestination } from './sections.ts'
+import { SettingsLink } from './SettingsPage.tsx'
+import { autopilotPhase, customRules } from './automationState.ts'
 import styles from './AutopilotPanel.module.css'
 
 export function AutopilotPanel({ controls = false, compact = false }: { controls?: boolean; compact?: boolean }) {
@@ -22,30 +25,32 @@ export function AutopilotPanel({ controls = false, compact = false }: { controls
   const held = state.data
   const step = ['NotAdopted', 'PreparationRequired', 'Inventory', 'Probing', 'Identifying', 'Planning'].includes(held.phase) ? 0
     : ['Preview', 'Validating', 'Importing'].includes(held.phase) ? 1 : 2
-  const phaseLabel = ({ NotAdopted: 'Not started', Off: 'Off', Preview: 'Your review is needed', Active: 'On',
-    Inventory: 'Checking your collection', Probing: 'Reading files', Identifying: 'Identifying files', Planning: 'Preparing your preview',
-    Importing: 'Importing approved files', Validating: 'Checking approved files', WantedBaseline: 'Waiting for Wanted sync',
-    Connections: 'Connection needed', Setup: 'Setup needed' } as Record<string, string>)[held.phase] ?? 'Preparing'
+  const phaseLabel = autopilotPhase(held.phase)
+  const rules = customRules(held.enabledCustomRules)
+  const collection = location.pathname === '/settings/automation'
+    ? '/settings/library/collection?via=automation'
+    : '/settings/library/collection'
   const action = held.phase === 'Active' ? { to: '/wanted', label: 'Open Wanted' }
-    : held.actionRoute === '/settings/library/collection' ? { to: '/settings/library/collection?from=/settings/automation', label: held.phase === 'Preview' ? 'Review collection' : 'View collection progress' }
+    : held.actionRoute === '/settings/library/collection' ? { to: collection, label: held.phase === 'Preview' ? 'Review collection' : 'View collection progress' }
     : held.phase === 'Connections' ? { to: held.actionRoute, label: 'Check connection' }
     : held.phase === 'Setup' ? { to: held.actionRoute, label: 'Finish setup' }
     : held.phase === 'WantedBaseline' ? { to: '/status', label: 'View sync status' }
     : { to: '/settings/automation', label: held.present ? 'Manage automatic downloads' : 'Set up automatic downloads' }
 
   if (compact && !controls) return <details className={styles.compact}>
-    <summary>Automatic Wanted downloads <span className={styles.badge}>{phaseLabel}</span></summary>
+    <summary>Recent Wanted autopilot <span className={styles.badge}>{phaseLabel}</span> · {rules}</summary>
     <p role="status">{held.detail}</p>
-    <Link to={action.to === location.pathname ? '/settings/automation' : action.to}>
+    <SettingsLink to={action.to === location.pathname ? '/settings/automation' : action.to}>
       {action.to === location.pathname ? 'Manage automatic downloads' : action.label}
-    </Link>
+    </SettingsLink>
   </details>
 
-  return <section className={styles.panel} aria-label="Automatic Wanted downloads">
+  return <section className={styles.panel} aria-label="Recent Wanted autopilot">
     <div className={styles.heading}>
-      <h2>Automatic Wanted downloads</h2>
+      <h2>Recent Wanted autopilot</h2>
       <span className={styles.badge}>{phaseLabel}</span>
     </div>
+    <p className={styles.ruleState}>{rules}. Custom rules can permit Downloads independently of the autopilot.</p>
     {controls && held.phase !== 'Off' && <ol className={styles.steps} aria-label="Automatic download setup">
       {['Check collection', 'Review and import', 'Download Wanted'].map((label, index) => <li key={label} aria-current={step === index ? 'step' : undefined}>
         <span className={styles.stepNumber}>{index + 1}</span><span>{label}</span>
@@ -58,21 +63,21 @@ export function AutopilotPanel({ controls = false, compact = false }: { controls
       <p className={styles.scope}>Starts with up to <strong>100 missing Wanted Videos</strong> released in the <strong>last 90 days</strong>, then follows new recent Wanted additions. Finishing that selection does not start downloading the older backlog.</p>
       {!held.present ? <CollectionSetupForm guided onSaved={() => {
         refresh()
-        navigate('/settings/library/collection?from=/settings/automation')
+        navigate(settingsDestination(collection, location))
       }} /> : <>
         <div className={styles.actions}>
-          {action.to !== location.pathname && <Link className={`${formStyles.button} ${formStyles.primaryButton}`} to={action.to}>{action.label}</Link>}
+          {action.to !== location.pathname && <SettingsLink className={`${formStyles.button} ${formStyles.primaryButton}`} to={action.to}>{action.label}</SettingsLink>}
           <button className={formStyles.button} disabled={change.isPending} onClick={() => change.mutate(!held.enabled)}>
-            {change.isPending ? 'Saving…' : held.enabled ? 'Turn off automatic Wanted downloads' : 'Resume automatic Wanted downloads'}
+            {change.isPending ? 'Saving…' : held.enabled ? 'Turn off autopilot' : 'Resume autopilot'}
           </button>
         </div>
-        {held.phase === 'Off' && <p><Link to="/settings/library/collection?from=/settings/automation">View collection preparation</Link></p>}
+        {held.phase === 'Off' && <p><SettingsLink to={collection}>View collection preparation</SettingsLink></p>}
         {(Number(held.initialAdmitted) > 0 || Number(held.admitted) > 0 || held.phase === 'Active') && <Selection />}
       </>}
       {change.data && <Verdict tone={change.data.accepted ? 'done' : 'refusal'}>{change.data.detail}</Verdict>}
       {change.isError && <Verdict tone="refusal">Could not confirm the change. Reload to check its state.</Verdict>}
     </>}
-    {!controls && action.to !== location.pathname && <Link to={action.to}>{action.label}</Link>}
+    {!controls && action.to !== location.pathname && <SettingsLink to={action.to}>{action.label}</SettingsLink>}
   </section>
 }
 

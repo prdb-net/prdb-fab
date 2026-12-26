@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 
 import { readStatus, runRoutineNow, type StatusState } from '../api/client.ts'
+import { withReturn } from '../ui/navigation.tsx'
 import { PageLoading } from '../shell/LoadingScreen.tsx'
 import styles from './StatusScreen.module.css'
 
@@ -21,58 +22,80 @@ export function StatusScreen() {
   })
 
   if (status.isPending) return <PageLoading label="Reading Status" />
-  if (status.isError) return <main className={styles.screen}><h1>Status</h1><p>Status could not be read.</p></main>
+  if (!status.data) return <main className={styles.screen}><h1>Status</h1><p role="alert">Status could not be read.</p>
+    <button className={styles.action} onClick={() => void status.refetch()} type="button">Try again</button>
+  </main>
 
   const answer = status.data
-  const selected = answer.stages.find((stage) => stage.id === parameters.get('stage'))
-    ?? answer.stages.find((stage) => stage.gaps.some((gap) => !gap.cleared))
-    ?? answer.stages[0]
+  const gaps = answer.stages.flatMap((stage) => stage.gaps.filter((gap) => !gap.cleared).map((gap) => ({ stage, gap })))
+  const brakes = answer.stages.reduce((count, stage) => count + stage.brakes.length, 0)
+  const selected = answer.stages.find((stage) => stage.id === parameters.get('stage')) ?? gaps[0]?.stage ?? answer.stages[0]
+  const select = (id: string, reveal = false) => {
+    const next = new URLSearchParams(parameters)
+    next.set('stage', id)
+    setParameters(next)
+    if (reveal) requestAnimationFrame(() => {
+      const stage = document.getElementById('stage-details')
+      stage?.focus({ preventScroll: true })
+      stage?.scrollIntoView({ block: 'start' })
+    })
+  }
   return (
     <main className={styles.screen}>
       <header className={styles.heading}>
-        <div>
-          <p className={styles.eyebrow}>Background activity</p>
-          <h1>Status</h1>
-          <p>Follow your library from discovery to filing. Updated every five seconds.</p>
-        </div>
-        <div className={`${styles.gapCount} ${Number(answer.gapCount) === 0 ? styles.healthy : ''}`}>
-          <strong>{answer.gapCount}</strong>
-          <span>{Number(answer.gapCount) === 1 ? 'Gap' : 'Gaps'}</span>
-        </div>
+        <h1>Status</h1>
+        <span className={`${styles.gapCount} ${!gaps.length ? styles.healthy : ''}`}>
+          {gaps.length} {gaps.length === 1 ? 'Gap' : 'Gaps'}
+        </span>
       </header>
-
-      <section className={styles.useful}>
-        <span>Last recorded activity</span>
+      {status.isError && <p role="alert">Refresh failed. Showing the last known Status.</p>}
+      <p className={styles.useful}>
         {answer.lastUsefulAct?.at
-          ? <strong>{answer.lastUsefulAct.act} {ago(answer.lastUsefulAct.at, now)}</strong>
-          : <strong>No Releases cached, Downloads started or files filed yet.</strong>}
-      </section>
+          ? <><span>Last activity</span> {answer.lastUsefulAct.act} <time title={localTime(answer.lastUsefulAct.at)} dateTime={answer.lastUsefulAct.at}>{ago(answer.lastUsefulAct.at, now)}</time></>
+          : 'No Releases cached, Downloads started or files filed yet.'}
+      </p>
 
-      <nav className={styles.related} aria-label="Related work surfaces">
-        {answer.related.map((link) => <Link key={link.route} to={link.route}>{link.label}</Link>)}
-      </nav>
+      {gaps.length > 0 && <section className={styles.attention} aria-labelledby="needs-attention">
+        <h2 id="needs-attention">Needs attention</h2>
+        {gaps.map(({ gap, stage }, index) => (
+          <article key={`${stage.id}-${gap.title}-${index}`} className={styles.repair}>
+            <div>
+              <span>{stage.title}</span>
+              <strong>{gap.title}</strong>
+              <p>{gap.detail}</p>
+            </div>
+            {gap.route && gap.route !== '/status'
+              ? <Link className={styles.action} to={gap.route.startsWith('/settings')
+                ? withReturn(gap.route, parameters.size ? `/status?${parameters}` : '/status') : gap.route}>
+                  {repairLabel(gap.route)}
+                </Link>
+              : <button className={styles.action} onClick={() => select(stage.id, true)} type="button">View stage</button>}
+          </article>
+        ))}
+      </section>}
 
+      <div className={styles.heading}>
+        <h2>All stages</h2>
+        <span className={styles.quiet}>{brakes} {brakes === 1 ? 'Brake' : 'Brakes'} · deliberate limits or waits</span>
+      </div>
       <nav className={styles.stagePicker} aria-label="Loop stages">
         {answer.stages.map((stage, index) => {
-          const gaps = stage.gaps.filter((gap) => !gap.cleared).length
+          const count = stage.gaps.filter((gap) => !gap.cleared).length
           return <button type="button" key={stage.id}
             aria-pressed={stage.id === selected?.id}
-            onClick={() => {
-              const next = new URLSearchParams(parameters)
-              next.set('stage', stage.id)
-              setParameters(next)
-            }}>
-            <span className={styles.stageNumber}>0{index + 1}</span>
-            <strong>{stage.title}</strong>
-            <span className={gaps ? styles.gapLabel : styles.quiet}>{gaps ? `${gaps} ${gaps === 1 ? 'Gap' : 'Gaps'}` : 'No Gaps'}</span>
-            <span className={styles.quiet}>{stage.brakes.length ? `${stage.brakes.length} ${stage.brakes.length === 1 ? 'Brake' : 'Brakes'}` : 'No Brakes'}</span>
+            onClick={() => select(stage.id)}>
+            <strong><span className={styles.stageNumber}>{index + 1}</span> {stage.title}</strong>
+            <span className={styles.quiet}>
+              <span className={count ? styles.gapLabel : undefined}>{count} {count === 1 ? 'Gap' : 'Gaps'}</span>
+              {' · '}{stage.brakes.length} {stage.brakes.length === 1 ? 'Brake' : 'Brakes'}
+            </span>
           </button>
         })}
       </nav>
-      <p className={styles.legend}>Gaps need a repair. Brakes are deliberate limits or waits.</p>
       {runNow.isError && <p className={styles.gapLabel} role="alert">The routine could not be requested. Try again.</p>}
 
-      {selected && (
+      <div className={styles.details} id="stage-details" tabIndex={-1}>
+        {selected && (
           <Stage
             key={selected.id}
             stage={selected}
@@ -81,9 +104,26 @@ export function StatusScreen() {
             running={runNow.isPending ? runNow.variables : null}
             onRun={(name, target) => runNow.mutate({ name, target })}
           />
-      )}
+        )}
+      </div>
+      <nav className={styles.related} aria-label="Related work surfaces">
+        {answer.related.map((link) => <Link key={link.route} to={link.route}>{link.label}</Link>)}
+        <span>Updates every 5 seconds</span>
+      </nav>
     </main>
   )
+}
+
+function repairLabel(route: string): string {
+  if (route.startsWith('/library')) return 'View files'
+  if (route.startsWith('/settings/connections/indexers/')) return 'Edit Indexer'
+  if (route.startsWith('/settings/connections')) return 'Open connection settings'
+  if (route.startsWith('/settings/library/collection/undo')) return 'View returns'
+  if (route.startsWith('/settings/library/collection')) return 'Review collection'
+  if (route.startsWith('/settings')) return 'Open settings'
+  if (route.startsWith('/review-queue')) return 'Review files'
+  if (route.startsWith('/releases')) return 'View Releases'
+  return 'View details'
 }
 
 function Stage({
@@ -105,7 +145,7 @@ function Stage({
         <span>{number}</span><h2>{stage.title}</h2>
       </header>
 
-      {stage.gaps.map((condition, index) => (
+      {stage.gaps.filter((gap) => gap.cleared).map((condition, index) => (
         <Condition condition={condition} key={`${condition.title}-${index}`} />
       ))}
       {stage.brakes.filter((condition) => !condition.deferral).map((condition, index) => (
@@ -213,7 +253,7 @@ function Condition({ condition }: { condition: StatusState['stages'][number]['ga
     <div>
       <strong>{condition.title}</strong>
       <p>{condition.detail}</p>
-      {condition.route && <Link to={condition.route}>{condition.kind === 'Gap' ? 'Repair' : 'Review this choice'}</Link>}
+      {condition.route && !condition.cleared && <Link to={condition.route}>Review this choice</Link>}
     </div>
   </article>
 }

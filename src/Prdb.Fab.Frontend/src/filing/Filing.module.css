@@ -1,35 +1,38 @@
-.screen { container-type: inline-size; margin: 0 auto; max-width: 1500px; min-width: 0; padding: 1.5rem 1rem 4rem; }
+.screen { container-type: inline-size; margin: 0 auto; max-width: var(--panel-width); min-width: 0; padding: var(--page-padding); }
 .heading { align-items: baseline; display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; }
 .heading h1, .heading p { margin: 0; }
 .quiet, .heading p, .metadata { color: var(--text-quiet); }
 .filters, .pager { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1rem 0; }
 .filters { align-items: center; }
 .filters label { color: var(--text-quiet); font-size: .8rem; }
-.field, .button { background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); padding: .45rem .65rem; }
+.field, .button { min-height: var(--control-height); font-size: var(--control-size); background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); padding: .45rem .65rem; }
 .field { min-width: 12rem; }
 .button { cursor: pointer; }
+a.button { align-items: center; display: inline-flex; justify-content: center; }
+.button:not(:disabled):hover { border-color: var(--line-strong); }
 .button:disabled { color: var(--text-quiet); cursor: default; }
 .panel { background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius); padding: .8rem; }
 .panel h2, .panel h3 { font-size: 1rem; margin: .35rem 0; }
-.badge { border: 1px solid var(--border); border-radius: 999px; color: var(--text-quiet); font-size: .75rem; padding: .12rem .4rem; }
+.badge { border: 1px solid var(--border); border-radius: 999px; color: var(--text-quiet); font-size: var(--badge-size); padding: var(--badge-padding); font-weight: 650; }
 .empty { border: 1px dashed var(--border); border-radius: var(--radius); color: var(--text-quiet); padding: 1.5rem; }
 .pager { align-items: center; justify-content: center; margin-top: 2rem; }
 .path { overflow-wrap: anywhere; }
 .reviewGroups { display: flex; flex-wrap: wrap; gap: .45rem; margin: 1rem 0 .6rem; }
 .reviewGroups button {
-  background: transparent;
+  min-height: var(--control-height);
+  background: var(--surface-raised);
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--text-quiet);
   cursor: pointer;
-  font-size: .82rem;
+  font-size: var(--control-size);
   padding: .35rem .8rem;
 }
 .reviewGroups button:hover { border-color: var(--line-strong); color: var(--text); }
 .reviewGroups button[aria-pressed='true'] { background: var(--info-surface); border-color: var(--info-line); color: var(--info-text); }
 .reviewGroups button span { font-variant-numeric: tabular-nums; font-weight: 700; margin-left: .2rem; }
 /* Not one of the things that are waiting, and so not in the same run of them. */
-.reviewGroups .reviewGroupApart { border-style: dashed; margin-left: auto; }
+.reviewGroups .reviewGroupApart { border-style: dashed; color: var(--text-quiet); margin-left: auto; }
 .reviewLede { color: var(--text-quiet); font-size: .85rem; margin: 0 0 1rem; max-width: 80ch; }
 .reviewList { display: grid; gap: .6rem; list-style: none; margin: 1rem 0; padding: 0; }
 .reviewList > li { min-width: 0; }
@@ -44,14 +47,21 @@
 }
 .reviewRowSelected { background: #192735; border-color: var(--info-line); }
 .reviewRowArtwork { flex: 0 0 12rem; }
-.reviewRowBody { display: grid; flex: 1 1 0; gap: .45rem; min-width: 0; }
+.reviewRowBody { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1 1 0; gap: .45rem; min-width: 0; }
 .reviewRowBody h2 { font-size: 1rem; line-height: 1.35; margin: 0; overflow-wrap: anywhere; }
 .reviewRowBody h2 a { color: inherit; text-decoration: none; }
 .reviewRowBody h2 a:hover { color: var(--info-text); text-decoration: underline; }
 .reviewRowBody p { color: var(--text-quiet); font-size: .8rem; margin: 0; }
 .reviewRowFile strong { display: block; font-size: .85rem; font-weight: 600; overflow-wrap: anywhere; }
-.reviewRowBody .contactSheet, .reviewRowBody .contactSheetAbsent { max-width: 34rem; width: 100%; }
+.reviewRowBody .frames, .reviewRowBody .contactSheetAbsent { max-width: 42rem; width: 100%; }
+.reviewTitle, .reviewRowFile { min-width: 0; overflow-wrap: anywhere; }
+.runtimes { display: flex; flex-wrap: wrap; gap: .35rem 1rem; margin: 0; font-size: .82rem; }
+.runtimes > div { align-items: baseline; display: flex; gap: .4rem; }
+.runtimes dt { color: var(--text-quiet); }
+.runtimes dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 650; }
+.reviewDetail > .runtimes { padding: 0 .85rem .85rem; }
 .reviewRowActions { align-items: stretch; display: flex; flex: 0 0 9.5rem; flex-direction: column; gap: .4rem; text-align: center; }
+.reviewMatch { display: flex; flex-direction: column; gap: .4rem; }
 .reviewRowActions small { color: var(--text-quiet); font-size: .72rem; }
 .reviewRowActions .reviewRowWarning { color: var(--warn-text); }
 .reviewRowActions a.button, .reviewDetailHeader a.button { text-decoration: none; }
@@ -61,7 +71,11 @@
 .reviewVisuals { display: grid; gap: .7rem; grid-template-columns: 2fr minmax(13rem, 1fr); padding: .8rem; }
 .reviewVisuals > div { min-width: 0; }
 .comparisonLabel { color: var(--text-quiet); display: block; font-size: .66rem; font-weight: 750; letter-spacing: .075em; margin-bottom: .35rem; text-transform: uppercase; }
-.contactSheet { aspect-ratio: 80 / 9; background: var(--surface); border-radius: var(--radius); display: block; overflow: hidden; position: relative; }
+.frames { display: block; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+.contactSheet:not(:disabled) { cursor: zoom-in; }
+.contactSheet[aria-pressed='true'] { min-width: 60rem; cursor: zoom-out; }
+.contactSheet:focus-visible { outline-offset: -3px; }
+.contactSheet { width: 100%; padding: 0; border: 0; aspect-ratio: 80 / 9; background: var(--surface); border-radius: var(--radius); display: block; overflow: hidden; position: relative; }
 .contactSheet img { display: block; height: 100%; object-fit: cover; width: 100%; }
 .contactSheet > span { bottom: .25rem; display: grid; grid-template-columns: repeat(5, 1fr); left: .25rem; pointer-events: none; position: absolute; right: .25rem; }
 .contactSheet small { background: rgba(0, 0, 0, .72); border-radius: 2px; color: #fff; font-size: .58rem; justify-self: start; padding: 0 .2rem; }
@@ -122,8 +136,10 @@
   z-index: 12;
 }
 .selectAll, .selectionActions { align-items: center; display: flex; gap: .55rem; }
-.selectionActions { flex-wrap: wrap; }
-.selectionRest { margin-left: auto; }
+.selectionActions { flex-wrap: wrap; margin-left: auto; }
+.selectionCount { color: var(--text-quiet); font-size: .82rem; font-variant-numeric: tabular-nums; }
+.clearSelection { background: transparent; color: var(--accent); border: 0; padding: 0; cursor: pointer; font-size: .82rem; }
+.selectAll { cursor: pointer; }
 .checkbox { accent-color: var(--accent); flex: 0 0 auto; height: 1.1rem; margin: .15rem 0 0; width: 1.1rem; }
 .reasonBadge { border-color: #5a4930; color: var(--warn-text); }
 .pathValue { align-items: center; display: flex; flex-wrap: wrap; gap: .45rem .75rem; min-width: 0; }
@@ -364,17 +380,28 @@
   .reviewRow { flex-wrap: wrap; }
   .reviewRowArtwork { flex: 0 0 8rem; }
   .reviewRowActions { align-items: center; flex: 1 1 100%; flex-flow: row wrap; }
+  .reviewMatch { align-items: center; flex: 1 1 auto; flex-flow: row wrap; text-align: left; }
   .reviewRowActions .button { flex: 1 1 7rem; }
   .reviewVisuals { grid-template-columns: 1fr; }
 }
 
 @container (max-width: 34rem) {
-  .selectionBar { align-items: stretch; }
-  .selectionBar > .confirmButton { flex: 1 1 100%; }
-  .selectionActions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); order: 3; width: 100%; }
-  .reviewRowArtwork { flex-basis: 6rem; }
-  .reviewRowBody .contactSheet > span { display: none; }
-  .selectionActions .button { min-width: 0; }
+  .selectionBar { gap: .45rem .6rem; padding: .5rem .65rem; font-size: .83rem; }
+  .selectionCount { margin-left: auto; }
+  .selectionActions { width: 100%; gap: .4rem; }
+  .selectionActions .button { min-width: 0; padding-inline: .35rem; flex: 1 1 auto; }
+  .reviewRow { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: .6rem; }
+  .reviewRowArtwork { width: clamp(4.5rem, 23cqi, 7rem); }
+  .reviewRowBody { display: contents; }
+  .reviewRowBody > :not(.reviewTitle), .reviewRowActions { grid-column: 1 / -1; }
+  .reviewRow:not(:has(.reviewTitle)) .reviewRowFile { grid-column: 2 / -1; }
+  .reviewMatch { flex-basis: 100%; }
+  .reviewRowActions .button { flex: 1 1 40%; }
+  .reviewRowActions .reviewRowWarning { flex-basis: 100%; }
+  .contactSheet[aria-pressed='false'] > span { display: none; }
+  .runtimes { gap: .35rem .7rem; }
+  .runtimes dd { font-size: .8rem; }
+  .runtimes > div { gap: .3rem; }
   .candidate { grid-template-columns: 5.5rem minmax(0, 1fr); }
   .dialogDefinition { grid-template-columns: 1fr; }
   .identityComparison { grid-template-columns: 1fr; }

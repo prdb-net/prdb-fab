@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router'
 
 import {
   askForLibraryPreviews,
@@ -19,7 +18,7 @@ import { ConfirmationDialog } from '../ui/ConfirmationDialog.tsx'
 import { formStyles } from '../ui/Form.tsx'
 import { Loaded } from '../ui/Loaded.tsx'
 import { Verdict } from '../ui/Verdict.tsx'
-import { SettingsPage } from './SettingsPage.tsx'
+import { SettingsLink, SettingsPage } from './SettingsPage.tsx'
 import settingsStyles from './Settings.module.css'
 import styles from './PublicationsScreen.module.css'
 
@@ -62,7 +61,7 @@ function Publications({ held }: { held: PublicationProgressState }) {
   if (!held.connected) {
     return (
       <Verdict tone="warning">
-        <Link to="/settings/connections/prdb">Connect your prdb account</Link> to
+        <SettingsLink to="/settings/connections/prdb">Connect your prdb account</SettingsLink> to
         generate and publish previews.
       </Verdict>
     )
@@ -74,14 +73,14 @@ function Publications({ held }: { held: PublicationProgressState }) {
         <Verdict tone="warning">
           Preview publishing is off. Existing previews are kept, but no new ones
           are generated or sent. Enable publishing in{' '}
-          <Link to="/settings/reporting">Reporting settings</Link> to resume.
+          <SettingsLink to="/settings/reporting">Reporting settings</SettingsLink> to resume.
         </Verdict>
       )}
 
       {held.publishing && !held.explained && (
         <Verdict tone="warning">
           Publishing is enabled but not yet confirmed. Review what is sent and save{' '}
-          <Link to="/settings/reporting">Reporting settings</Link> to start.
+          <SettingsLink to="/settings/reporting">Reporting settings</SettingsLink> to start.
         </Verdict>
       )}
 

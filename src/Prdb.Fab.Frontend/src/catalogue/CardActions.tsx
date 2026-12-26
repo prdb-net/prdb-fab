@@ -1,9 +1,11 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import { downloadBest, setWanted, type VideoCard } from '../api/client.ts'
 import { videoReleasePath } from '../release/routes.ts'
+import { recorded, useDownloadFeedback } from '../download/DownloadFeedback.tsx'
+import { withReturn } from '../ui/navigation.tsx'
 import { Icon } from '../ui/Icon.tsx'
 import { IgnoreSiteDialog } from './IgnoreSite.tsx'
 import { PreferenceProblem } from './PreferenceButton.tsx'
@@ -23,22 +25,23 @@ export function CardActions({
   video,
   returnTo,
   includeSite = false,
-  menuAbove = false,
   wantedInRow = false,
 }: {
   video: VideoCard
   returnTo: string
   includeSite?: boolean
-  menuAbove?: boolean
   /** A card marks Wanted on its picture. A Preview has none to put it on. */
   wantedInRow?: boolean
 }) {
   const cache = useQueryClient()
+  const { notify } = useDownloadFeedback()
   const [ignoring, setIgnoring] = useState(false)
   const download = useMutation({
     mutationFn: () => downloadBest(video.prdbId),
-    onSuccess: async () => {
+    onSuccess: async ({ outcome, downloadId }) => {
+      if (recorded(outcome)) notify({ id: downloadId, title: video.title, outcome, from: returnTo })
       await Promise.all([
+        cache.invalidateQueries({ queryKey: ['dashboard'] }),
         cache.invalidateQueries({ queryKey: ['catalogue'] }),
         cache.invalidateQueries({ queryKey: ['downloads'] }),
         cache.invalidateQueries({ queryKey: ['releases'] }),
@@ -46,12 +49,12 @@ export function CardActions({
     },
   })
   const verdict = download.data
-  const refused = verdict && !['Submitted', 'Pending', 'SubmissionUnknown'].includes(verdict.outcome)
+  const refused = verdict && !recorded(verdict.outcome)
   const problem = download.error?.message ?? (refused ? verdict.detail : null)
   const releases = videoReleasePath(video.prdbId, returnTo)
   const held = Boolean(video.heldQualities?.length)
   const canDownload = video.downloadReady && !video.activeDownloadId && !held
-  const destination = destinationOf(video, releases)
+  const destination = destinationOf(video, releases, returnTo)
 
   return (
     <div className={styles.control}>
@@ -74,7 +77,7 @@ export function CardActions({
           </Link>
         )}
         {wantedInRow && !video.siteIgnored && <WantedButton video={video} />}
-        <MoreMenu above={menuAbove} title={video.title}>
+        <MoreMenu title={video.title}>
           {/* Where the button beside it does not already lead there. */}
           {(canDownload || destination.to !== releases) && (
             <Link to={releases}>
@@ -83,7 +86,7 @@ export function CardActions({
             </Link>
           )}
           {includeSite && video.sitePrdbId && (
-            <Link to={`/sites/${video.sitePrdbId}`}>
+            <Link to={withReturn(`/sites/${video.sitePrdbId}`, returnTo)}>
               <Icon name="site" />
               <span>{video.site ?? 'View Site'}</span>
             </Link>
@@ -119,9 +122,9 @@ export function CardActions({
 }
 
 /** Where a Video that cannot be downloaded from its card leads instead. */
-function destinationOf(video: VideoCard, releases: string): { label: string; to: string } {
-  if (video.activeDownloadId) return { label: 'View Download', to: `/downloads/${video.activeDownloadId}` }
-  if (video.heldQualities?.length) return { label: 'View Library', to: `/library/${video.prdbId}` }
+function destinationOf(video: VideoCard, releases: string, from: string): { label: string; to: string } {
+  if (video.activeDownloadId) return { label: 'View Download', to: withReturn(`/downloads/${video.activeDownloadId}`, from) }
+  if (video.heldQualities?.length) return { label: 'View Library', to: withReturn(`/library/${video.prdbId}`, from) }
   if (video.availability === 'NoIdentifiedRelease') return { label: 'Find Release', to: releases }
 
   // There are Releases, and none of them is one to start without looking.
@@ -152,17 +155,53 @@ function WantedButton({ video }: { video: VideoCard }) {
 /** The overflow of a card, whichever card it is. Choosing something closes it. */
 export function MoreMenu({
   title,
-  above = false,
   children,
 }: {
   title: string
-  above?: boolean
   children: ReactNode
 }) {
   const [open, setOpen] = useState(false)
   const menuId = useId()
   const container = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const anchor = trigger.current
+    const panel = menu.current
+    if (!open || !anchor || !panel) return
+    const modal = anchor.closest('[aria-modal="true"]')
+    const topBar = !modal && document.querySelector('[data-nav-top]')
+    const bottomBar = !modal && document.querySelector('[data-nav-bottom]')
+    const position = () => {
+      const rect = anchor.getBoundingClientRect()
+      const gap = 8
+      const top = (topBar ? topBar.getBoundingClientRect().height : 0) + gap
+      const bottom = window.innerHeight - (bottomBar ? bottomBar.getBoundingClientRect().height : 0) - gap
+      if (rect.bottom < top || rect.top > bottom) {
+        setOpen(false)
+        return
+      }
+      const below = bottom - rect.bottom - gap
+      const above = rect.top - top - gap
+      const up = below < panel.scrollHeight + 2 && above > below
+      panel.style.maxHeight = `${Math.max(0, up ? above : below)}px`
+      const left = Math.max(gap, Math.min(rect.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - gap))
+      panel.style.left = `${left}px`
+      panel.style.top = `${up ? rect.top - gap - panel.offsetHeight : rect.bottom + gap}px`
+    }
+    position()
+    const observer = new ResizeObserver(position)
+    observer.observe(anchor)
+    observer.observe(panel)
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
+    }
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -194,7 +233,12 @@ export function MoreMenu({
         aria-expanded={open}
         aria-label={`More actions for ${title}`}
         className={styles.iconButton}
-        onClick={() => setOpen(!open)}
+        onClick={(event) => {
+          // A pointer click need not focus a button in WebKit. Keep Escape
+          // and the next Tab inside this disclosure when it opens.
+          event.currentTarget.focus({ preventScroll: true })
+          setOpen(!open)
+        }}
         ref={trigger}
         title="More actions"
         type="button"
@@ -203,7 +247,8 @@ export function MoreMenu({
       </button>
       {open && (
         <div
-          className={`${styles.menu} ${above ? styles.menuAbove : ''}`}
+          className={styles.menu}
+          ref={menu}
           id={menuId}
           onClick={(event) => {
             if (event.target instanceof Element && event.target.closest('a, button')) setOpen(false)

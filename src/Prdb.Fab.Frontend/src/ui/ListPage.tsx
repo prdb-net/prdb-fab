@@ -1,16 +1,31 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
 
 import { InfoHelp } from './InfoHelp.tsx'
+import { ReturnLink } from './navigation.tsx'
 import styles from './List.module.css'
 import { Loaded } from './Loaded.tsx'
 import { PageNotice } from './PageNotice.tsx'
 import { Pager } from './Pager.tsx'
 import { readPaged, type Paged } from './paging.ts'
 
+const cardSizeKey = 'prdb-fab.card-size'
+const sizes = ['Compact', 'Standard', 'Large'] as const
+type CardSize = typeof sizes[number]
+
+function readSize(): CardSize {
+  try {
+    const stored = localStorage.getItem(cardSizeKey)
+    return sizes.find((size) => size === stored) ?? 'Standard'
+  } catch {
+    return 'Standard'
+  }
+}
+
 /** The frame of every list: what it is, how much of it there is, and what acts on all of it. */
 export function ListPage({
   title,
+  back,
   help,
   count,
   aside,
@@ -18,6 +33,7 @@ export function ListPage({
   children,
 }: {
   title: string
+  back?: { to: string; label: string }
   help?: ReactNode
   /** The size of the list in words, once it is known. */
   count?: ReactNode
@@ -26,13 +42,39 @@ export function ListPage({
   children: ReactNode
 }) {
   const heading = <h1>{title}</h1>
+  const [size, setSize] = useState(readSize)
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === cardSizeKey || event.key === null) setSize(readSize())
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
 
   return (
-    <main aria-busy={busy} className={styles.page}>
+    <main aria-busy={busy} className={styles.page} data-card-size={size}>
+      {back && <ReturnLink className={styles.back} to={back.to}>← {back.label}</ReturnLink>}
       <header className={styles.heading}>
         {help ? <InfoHelp heading={heading} label={title}>{help}</InfoHelp> : heading}
         {count && <span className={styles.count}>{count}</span>}
         {aside && <div className={styles.aside}>{aside}</div>}
+        <label className={styles.size}>
+          <svg aria-hidden="true" width="17" height="17" viewBox="0 0 16 16" fill="currentColor">
+            <path d="M1 1h6v6H1zM9 1h6v6H9zM1 9h6v6H1zM9 9h6v6H9z" />
+          </svg>
+          <select
+            aria-label="Card size"
+            title="Card size"
+            value={size}
+            onChange={(event) => {
+              const next = event.target.value as CardSize
+              setSize(next)
+              try { localStorage.setItem(cardSizeKey, next) } catch { /* Storage is optional. */ }
+            }}
+          >
+            {sizes.map((name) => <option key={name}>{name}</option>)}
+          </select>
+        </label>
       </header>
       {children}
     </main>

@@ -44,6 +44,7 @@ export type AutomationCapVerdict = Schema['AutomationCapVerdict']
 export type AutomationRetryBudgetVerdict = Schema['AutomationRetryBudgetVerdict']
 export type CatalogueSyncState = Schema['CatalogueSyncState']
 export type StatusState = Schema['StatusState']
+export type DashboardState = Schema['DashboardState']
 export type StatusCondition = Schema['StatusCondition']
 export type RunNowVerdict = Schema['RunNowVerdict']
 
@@ -351,6 +352,10 @@ export async function readCatalogueSync(): Promise<CatalogueSyncState[]> {
 
 export async function syncCatalogue(surface: 'wanted' | 'actors' | 'sites'): Promise<RunNowVerdict[]> {
   return post<RunNowVerdict[]>(`/api/catalogue/${surface}/sync`, {})
+}
+
+export async function readDashboard(): Promise<DashboardState> {
+  return json<DashboardState>(await fetch('/api/dashboard'))
 }
 
 export async function readStatus(): Promise<StatusState> {

@@ -19,6 +19,58 @@ before changing the tag — the backup file is deliberately not the whole of it.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-26
+
+You can now follow work from the Dashboard and return to the exact list you
+were browsing after checking a Video, a Download or a Library entry.
+**What's new** remains the start page.
+
+### Added
+
+- Open **Dashboard** from the sidebar or **More** on a phone. It shows
+  outstanding Downloads, recent Library arrivals, files awaiting a decision,
+  how many Wanted Videos you hold and a seven-day chart of Download attempts.
+  The chart counts the local history by UTC creation date. Resetting a Video's
+  Download history removes its attempts from the chart too.
+- Choose **Compact**, **Standard** or **Large** in a grid. Standard is the
+  default. The browser remembers the choice across lists and visits.
+- Step between Videos on the current page with the Preview arrows or the
+  keyboard. Expand a long description in place. The picture gallery keeps its
+  own arrow controls.
+- Starting a Download shows its title, whether SABnzbd accepted it and a
+  **View Download** link. If submission could not be confirmed, the notice
+  stays until you open the Download or dismiss it.
+
+### Changed
+
+- **What's new** distinguishes Videos ready to download from arrivals across
+  the Catalogue. **View all** opens the full list. **Library** filters can
+  be removed individually or together. The count of unconfirmed files opens
+  the affected entries.
+- **Downloads** gives titles more room on a phone and keeps the Site, time
+  and current state together. **Releases** puts size, Indexer, Identification
+  confidence and any Quality hint from the name within easy reach. Expand
+  the history, a completed search or a Release for details. Failed searches
+  keep their retry actions visible.
+- **Review queue** puts file and prdb runtimes side by side. Select the five
+  frames to enlarge them and scroll across the strip. Bulk actions appear
+  once you select a file. Only proposed matches can be confirmed together.
+- **Status** lists open Gaps and their repair links above the stages. Brakes
+  stay separate. **Settings** shows all sections with current values and
+  direct links. Recent Wanted autopilot and enabled custom rules each show
+  their own state.
+- Headings, filters, controls and status labels use consistent spacing across
+  desktop and mobile layouts.
+
+### Fixed
+
+- On phones, the Save button stays above the navigation bar and the device
+  inset. Action menus adjust to the available space at the edges of the screen.
+- Return links name the destination and preserve filters, search, page and
+  scroll position. Browser Back also restores your place in the list.
+- Concurrent requests can share the same cached Preview on Windows while
+  another reader still has the file open.
+
 ## [0.27.0] - 2026-12-24
 
 Sites you do not want to see can now be ignored from here, and their Videos stay

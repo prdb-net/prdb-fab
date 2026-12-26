@@ -830,6 +830,25 @@
         }
       }
     },
+    "/api/dashboard": {
+      "get": {
+        "tags": [
+          "Dashboard"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/access/state": {
       "get": {
         "tags": [
@@ -5998,6 +6017,162 @@
           }
         }
       },
+      "DashboardArrival": {
+        "required": [
+          "videoId",
+          "artworkId",
+          "title",
+          "site",
+          "filedAt",
+          "qualities",
+          "catalogueNotice"
+        ],
+        "type": "object",
+        "properties": {
+          "videoId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "artworkId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "site": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "qualities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "catalogueNotice": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DashboardDownload": {
+        "required": [
+          "id",
+          "title",
+          "submissionState",
+          "lastSabnzbdStatus",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "submissionState": {
+            "$ref": "#/components/schemas/DownloadSubmissionState"
+          },
+          "lastSabnzbdStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DashboardState": {
+        "required": [
+          "outstanding",
+          "awaitingCollection",
+          "activeDownloads",
+          "waitingForReview",
+          "wanted",
+          "heldWanted",
+          "recent",
+          "downloadsByDay"
+        ],
+        "type": "object",
+        "properties": {
+          "outstanding": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "awaitingCollection": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "activeDownloads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardDownload"
+            }
+          },
+          "waitingForReview": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "wanted": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "heldWanted": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "recent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardArrival"
+            }
+          },
+          "downloadsByDay": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DownloadDay"
+            }
+          }
+        }
+      },
       "DownloadCause": {
         "enum": [
           "Rejected",
@@ -6008,6 +6183,27 @@
           "Empty",
           null
         ]
+      },
+      "DownloadDay": {
+        "required": [
+          "date",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
       },
       "DownloadIndexer": {
         "required": [
@@ -6487,6 +6683,14 @@
           }
         }
       },
+      "DownloadSubmissionState": {
+        "enum": [
+          "Submitted",
+          "Pending",
+          "Submitting",
+          "Unknown"
+        ]
+      },
       "DownloadVerdict": {
         "required": [
           "outcome",
@@ -6547,6 +6751,7 @@
           "submittedName",
           "size",
           "nzoId",
+          "submissionState",
           "state",
           "cause",
           "lastSabnzbdStatus",
@@ -6598,6 +6803,9 @@
               "null",
               "string"
             ]
+          },
+          "submissionState": {
+            "$ref": "#/components/schemas/DownloadSubmissionState"
           },
           "state": {
             "$ref": "#/components/schemas/DownloadState"
@@ -9247,6 +9455,12 @@
                 "$ref": "#/components/schemas/AutomationDecisionReason"
               }
             ]
+          },
+          "qualityHint": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -11677,6 +11891,9 @@
     },
     {
       "name": "Status"
+    },
+    {
+      "name": "Dashboard"
     },
     {
       "name": "Access"

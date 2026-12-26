@@ -1,3 +1,5 @@
+import { returnPage, ReturnLink } from '../ui/navigation.tsx'
+import { submissionLabel } from './submission.ts'
 import { InfoHelp } from '../ui/InfoHelp.tsx'
 import { Loaded } from '../ui/Loaded.tsx'
 import { PageNotice } from '../ui/PageNotice.tsx'
@@ -76,6 +78,7 @@ export function DownloadsScreen() {
   if (!downloads.data) {
     return (
       <main className={styles.screen}>
+        {downloadId && <DownloadBack search={parameters.toString()} />}
         <h1>Downloads</h1>
         <Loaded of="the Downloads" query={downloads}>{() => null}</Loaded>
       </main>
@@ -158,6 +161,8 @@ function DownloadList({
       setChecked(new Set())
       void queryClient.invalidateQueries({ queryKey: ['downloads'] })
       void queryClient.invalidateQueries({ queryKey: ['releases'] })
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      void queryClient.invalidateQueries({ queryKey: ['catalogue'] })
     },
   })
 
@@ -184,9 +189,8 @@ function DownloadList({
       <div className={styles.heading}>
         <div>
           <InfoHelp label="Downloads" heading={<h1>Downloads</h1>}>fab follows jobs submitted to SABnzbd. Stop following ends local tracking; it does not stop or delete the SABnzbd job.</InfoHelp>
-          <p>Track progress and browse your Download history.</p>
         </div>
-        <span className={styles.total}>{total} Downloads</span>
+        <span className={styles.total}>{total.toLocaleString('en')} {total === 1 ? 'Download' : 'Downloads'}</span>
       </div>
 
       <div className={styles.toolbar}>
@@ -350,14 +354,25 @@ function Row({
             <span className={styles.rowSite}>{download.site}</span>
             <span className={styles.rowSeparator} aria-hidden="true">&rsaquo;</span>
           </>}
-          <span className={styles.rowTitle}>{download.videoTitle}</span>
-          {download.catalogueNotice && <span>{download.catalogueNotice}</span>}
+          <span className={styles.rowTitle} title={download.videoTitle}>{download.videoTitle}</span>
+          {download.catalogueNotice && <span className={styles.rowNotice}>{download.catalogueNotice}</span>}
         </span>
         <span className={styles.rowSize}>{size(download.size)}</span>
-        <span className={styles.rowWhen}>{shortDate(download.createdAt)}</span>
+        <time className={styles.rowWhen} dateTime={download.createdAt} title={date(download.createdAt)}>{shortDate(download.createdAt)}</time>
+        <span className={`${styles.rowState} ${styles.state} ${stateClass(download.state)}`} title={stateDetail(download)}>
+          {rowStatus(download)}
+        </span>
       </Link>
     </li>
   )
+}
+
+function DownloadBack({ search }: { search: string }) {
+  const parameters = new URLSearchParams(search)
+  const origin = returnPage(parameters.get('from'))
+  parameters.delete('from')
+  const fallback = parameters.size ? `/downloads?${parameters}` : '/downloads'
+  return <ReturnLink className={styles.back} to={origin?.to ?? fallback}>← {origin?.label ?? 'Downloads'}</ReturnLink>
 }
 
 /**
@@ -384,24 +399,21 @@ function DownloadDetail({
     queryFn: () => listDownloads({ download: downloadId, page: 1 }),
     refetchInterval: (query) => reread(query.state.data),
   })
-  const backTo = { pathname: '/downloads', search }
-
   if (answer.isPending) return <article className={styles.detail}><p>Loading this Download…</p></article>
-  if (!answer.data) return <article className={styles.detail}><p>This Download could not be read.</p></article>
 
-  const download = answer.data.downloads[0]
+  const download = answer.data?.downloads[0]
   if (!download) {
     return (
       <article className={styles.detail}>
-        <Link className={styles.back} to={backTo}>All Downloads</Link>
-        <p>This Download is no longer in the local history.</p>
+        <DownloadBack search={search} />
+        <p>{answer.isError ? 'This Download could not be read.' : 'This Download is no longer in the local history.'}</p>
       </article>
     )
   }
 
   return (
     <article className={styles.detail}>
-      <Link className={styles.back} to={backTo}>All Downloads</Link>
+      <DownloadBack search={search} />
 
       <header className={styles.detailHeading}>
         <StateSymbol state={download.state} />
@@ -557,10 +569,20 @@ function formatStageLog(value: string): string {
   }
 }
 
+function rowStatus(download: Download): string {
+  if (download.state === 'Completed') return 'Awaiting collection'
+  if (download.state === 'Collected') return 'Sent to Filing'
+  if (download.state === 'Outstanding') return submissionLabel(download)
+  if (download.state === 'Failed' && download.cause === 'Abandoned') return 'Tracking stopped'
+  return download.state
+}
+
 function stateDetail(download: Download): string {
   if (download.state === 'Abandoned') return 'The Video is no longer Wanted. Its SABnzbd job was not changed.'
   if (download.state === 'Completed') return 'Waiting for collection.'
-  if (download.state === 'Outstanding') return download.lastSabnzbdStatus ?? 'Waiting for SABnzbd.'
+  if (download.state === 'Outstanding') return download.submissionState === 'Unknown'
+    ? 'No answer from SABnzbd. Check its queue before submitting again.'
+    : submissionLabel(download)
   if (download.state === 'Collected') return 'Files were handed to Filing.'
   const causes: Record<string, string> = {
     Rejected: 'SABnzbd did not accept this submission.',

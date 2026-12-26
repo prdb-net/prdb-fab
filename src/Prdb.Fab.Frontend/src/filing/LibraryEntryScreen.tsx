@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link, useParams } from 'react-router'
+import { returnPage, ReturnLink } from '../ui/navigation.tsx'
+import { useParams, useSearchParams } from 'react-router'
 
 import { readLibraryEntry } from '../api/client.ts'
 import { InfoHelp } from '../ui/InfoHelp.tsx'
@@ -13,11 +14,13 @@ const duration = (seconds: number | string | null) => seconds == null ? 'Unknown
 
 export function LibraryEntryScreen() {
   const { id = '' } = useParams()
+  const [parameters] = useSearchParams()
+  const back = returnPage(parameters.get('from')) ?? { to: '/library', label: 'Library' }
   const entry = useQuery({ queryKey: ['library-entry', id], queryFn: () => readLibraryEntry(id), enabled: Boolean(id) })
   const data = entry.data
   if (entry.isPending) return <PageLoading label="Loading Library entry" />
   if (!data) return <main className={styles.screen}>
-    <Link to="/library">← Library</Link>
+    <ReturnLink to={back.to}>← {back.label}</ReturnLink>
     <h1>Library entry</h1>
     <p className={styles.error} role="alert">This Library Entry could not be read.</p>
     <button type="button" className={styles.button} onClick={() => void entry.refetch()}>Try again</button>
@@ -25,7 +28,7 @@ export function LibraryEntryScreen() {
   const consensus = data.consensusRuntimeMs == null ? null : Math.round(Number(data.consensusRuntimeMs) / 60000)
 
   return <main className={styles.screen}>
-    <p><Link to="/library">← Library</Link></p>
+    <p><ReturnLink to={back.to}>← {back.label}</ReturnLink></p>
     <header className={`${styles.heading} ${entryStyles.heading}`}>
       <div><h1>{data.title}</h1><p>{[data.site, data.releaseDate].filter(Boolean).join(' · ')}</p></div>
     </header>

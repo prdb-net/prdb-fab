@@ -1,5 +1,7 @@
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .4rem 1rem; margin: 0; }
 .facts dt { color: var(--text-quiet); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
-.description { white-space: pre-wrap; overflow-wrap: anywhere; }
+.description { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; line-height: 1.6; }
+.expand { color: var(--accent); background: transparent; padding: .5rem 0; border: 0; cursor: pointer; font-weight: 600; }
+.expand:hover { text-decoration: underline; }
 @media (max-width: 400px) { .facts { grid-template-columns: 1fr; } .facts dd { margin-bottom: .4rem; } }

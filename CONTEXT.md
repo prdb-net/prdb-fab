@@ -561,6 +561,13 @@ _Avoid_: Credentials, Passphrase, PIN
 
 ### Knowing it works
 
+**Dashboard**:
+A local overview of ongoing Downloads, Download attempts over the last seven
+UTC dates, recent Library entries, Wanted Videos held and files waiting for a
+decision in the Review Queue. It links to the places where those decisions
+are made.
+_Avoid_: Status, Health
+
 **Status**:
 The surface that answers whether anything is broken, cut into the six stages of
 the loop. Never the dashboard, which answers what is happening.

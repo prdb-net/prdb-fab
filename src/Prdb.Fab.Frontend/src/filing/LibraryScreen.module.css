@@ -1,8 +1,21 @@
 .verification {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .9rem;
   color: var(--text-quiet);
   font-size: 0.8rem;
   margin: 0 0 0.9rem;
 }
+
+.verification > a { color: var(--warn-text); font-weight: 600; padding-block: .35rem; }
+.verification details[open] { flex-basis: 100%; }
+.activeFilters { display: flex; flex-wrap: wrap; gap: .4rem; margin: -.25rem 0 .75rem; }
+.activeFilters button { min-height: 2.25rem; }
+.activeFilters button:not(.clear) { background: var(--info-surface); border-color: var(--info-line); color: var(--info-text); }
+.activeFilters button span { overflow-wrap: anywhere; }
+.clear { color: var(--accent); background: transparent; border: 0; cursor: pointer; font-size: .85rem; padding: 0 .5rem; }
+.clear:hover { text-decoration: underline; }
 
 .verification summary {
   cursor: pointer;

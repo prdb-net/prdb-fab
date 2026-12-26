@@ -28,8 +28,8 @@ public sealed class ReleaseRouteTests
         var actor = await ReadAsync(client, $"actor={seeded.ActorId}");
 
         Assert.Equal("Video", video.Context.Kind);
-        Assert.Equal(["Ambiguous.Release", "Matched.Release"], video.Releases.Select(row => row.Title).Order());
-        Assert.Equal(1, video.Releases.Single(row => row.Title == "Matched.Release").RankingPosition);
+        Assert.Equal(["Ambiguous.Release", "Matched.Release.1080p"], video.Releases.Select(row => row.Title).Order());
+        Assert.Equal(1, video.Releases.Single(row => row.Title == "Matched.Release.1080p").RankingPosition);
         Assert.Null(video.Releases.Single(row => row.Title == "Ambiguous.Release").RankingPosition);
         Assert.Equal("Site", site.Context.Kind);
         Assert.Equal(3, site.Total);
@@ -50,6 +50,8 @@ public sealed class ReleaseRouteTests
         var ambiguous = page.Releases.Single(row => row.IdentificationState == "Ambiguous");
         var siteOnly = page.Releases.Single(row => row.IdentificationState == "SiteOnly");
 
+        Assert.Equal("1080p", matched.QualityHint);
+        Assert.Null(ambiguous.QualityHint);
         Assert.NotNull(matched.Video);
         Assert.Empty(matched.Candidates);
         Assert.Null(matched.SiteOnlyMatch);
@@ -199,7 +201,7 @@ public sealed class ReleaseRouteTests
         context.CatalogueVideoActors.Add(new CatalogueVideoActorRow { VideoId = video.Id, ActorId = actor.Id });
 
         var now = new DateTimeOffset(2026, 8, 28, 12, 0, 0, TimeSpan.Zero);
-        var matched = Release("Matched.Release", indexer.Id, now.AddMinutes(-3), IdentificationState.Matched);
+        var matched = Release("Matched.Release.1080p", indexer.Id, now.AddMinutes(-3), IdentificationState.Matched);
         matched.VideoId = video.Id;
         matched.Confidence = IdentificationConfidence.Exact;
         matched.MatchedBy = IdentificationRung.ReleaseName;
@@ -271,7 +273,8 @@ public sealed class ReleaseRouteTests
         IReadOnlyList<Candidate> Candidates,
         SiteOnly? SiteOnlyMatch,
         int? RankingPosition,
-        string? RankingExclusion);
+        string? RankingExclusion,
+        string? QualityHint);
     private sealed record Acquisition(IReadOnlyList<string> HeldQualities);
     private sealed record Answer(
         Context Context,
