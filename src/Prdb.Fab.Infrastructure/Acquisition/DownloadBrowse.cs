@@ -82,6 +82,7 @@ public sealed class DownloadBrowse(FabDbContext context, DownloadOrigins origins
                     .Select(release => release.Size)
                     .SingleOrDefault(),
                 row.NzoId,
+                row.SubmissionState,
                 row.State,
                 row.Cause,
                 row.LastSabnzbdStatus,
@@ -105,6 +106,7 @@ public sealed class DownloadBrowse(FabDbContext context, DownloadOrigins origins
                 row.SubmittedName,
                 row.Size,
                 row.NzoId,
+                row.SubmissionState,
                 row.State,
                 row.Cause,
                 row.LastSabnzbdStatus,
@@ -324,6 +326,7 @@ public sealed record DownloadViewRow(
     string SubmittedName,
     long? Size,
     string? NzoId,
+    DownloadSubmissionState SubmissionState,
     DownloadState State,
     DownloadCause? Cause,
     string? LastSabnzbdStatus,
