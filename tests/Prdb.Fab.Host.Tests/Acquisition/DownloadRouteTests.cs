@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 
 using Prdb.Fab.Core.Acquisition;
 using Prdb.Fab.Core.Connections;
@@ -49,6 +50,24 @@ public sealed class DownloadRouteTests
         var siteless = RowFor(page, "Third Release");
         Assert.Equal("A Siteless Video", siteless.VideoTitle);
         Assert.Null(siteless.Site);
+    }
+
+    [Theory]
+    [InlineData(DownloadSubmissionState.Pending)]
+    [InlineData(DownloadSubmissionState.Unknown)]
+    [InlineData(DownloadSubmissionState.Submitted)]
+    public async Task The_list_and_detail_explain_whether_an_outstanding_Download_reached_SABnzbd(
+        DownloadSubmissionState submission)
+    {
+        await using var application = new FabApplication().WithTime(new FakeTimeProvider(DateTimeOffset.UtcNow));
+        using var client = await application.SignedInClientAsync();
+        var seeded = await SeedAsync(application, submission);
+
+        var listed = Assert.Single((await ReadAsync(client, "state=Outstanding")).Downloads);
+        var detail = Assert.Single((await ReadAsync(client, $"download={seeded.OutstandingId}")).Downloads);
+        Assert.Equal("Outstanding", listed.State);
+        Assert.Equal(submission.ToString(), listed.SubmissionState);
+        Assert.Equal(listed, detail);
     }
 
     [Fact]
@@ -148,7 +167,9 @@ public sealed class DownloadRouteTests
     private static Row RowFor(Page page, string submittedName) =>
         Assert.Single(page.Downloads, row => row.SubmittedName == submittedName);
 
-    private static async Task<Seeded> SeedAsync(FabApplication application)
+    private static async Task<Seeded> SeedAsync(
+        FabApplication application,
+        DownloadSubmissionState submission = DownloadSubmissionState.Submitted)
     {
         await using var scope = application.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
@@ -198,6 +219,8 @@ public sealed class DownloadRouteTests
                 UpdatedAtUtc = now,
             });
         var outstanding = Download(videoId, indexerId, "First Release", now, DownloadState.Outstanding, null);
+        outstanding.SubmissionState = submission;
+        if (submission != DownloadSubmissionState.Submitted) outstanding.NzoId = null;
         var failed = Download(videoId, indexerId, "Second Release", now.AddMinutes(1), DownloadState.Failed, DownloadCause.Vanished);
         var collected = Download(sitelessVideoId, otherIndexerId, "Third Release", now.AddMinutes(2), DownloadState.Collected, null);
         context.Downloads.AddRange(outstanding, failed, collected);
@@ -228,7 +251,8 @@ public sealed class DownloadRouteTests
 
     private sealed record Seeded(Guid VideoId, Guid IndexerId, Guid OutstandingId);
     private sealed record Indexer(Guid Id, string Name);
-    private sealed record Row(Guid Id, string SubmittedName, string VideoTitle, string? Site, string State, string? Cause, Indexer Indexer);
+    private sealed record Row(Guid Id, string SubmittedName, string VideoTitle, string? Site, string State,
+        string SubmissionState, string? Cause, Indexer Indexer);
     private sealed record Counts(int Outstanding, int Completed, int Collected, int Failed, int Abandoned);
     private sealed record Page(IReadOnlyList<Row> Downloads, int Total, Counts Counts);
     private sealed record Selection(string Outcome);
