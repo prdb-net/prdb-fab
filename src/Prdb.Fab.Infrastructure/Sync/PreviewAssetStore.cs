@@ -139,7 +139,24 @@ public sealed class PreviewAssetStore(FabDatabaseLocation location, ILogger<Prev
         {
             await File.WriteAllBytesAsync(writing, bytes, cancellationToken);
 
-            File.Move(writing, path, overwrite: true);
+            try
+            {
+                File.Move(writing, path);
+            }
+            catch (IOException) when (File.Exists(path))
+            {
+                // A concurrent fill can already be streaming this version.
+                // Replacing an open file fails on Windows, so keep an
+                // identical copy. A damaged half must still be repaired.
+                if (await MatchesAsync(path, bytes, cancellationToken))
+                {
+                    Forget(writing);
+                }
+                else
+                {
+                    File.Move(writing, path, overwrite: true);
+                }
+            }
         }
         catch
         {
@@ -148,11 +165,24 @@ public sealed class PreviewAssetStore(FabDatabaseLocation location, ILogger<Prev
         }
     }
 
+    private static async Task<bool> MatchesAsync(string path, byte[] bytes, CancellationToken cancellationToken)
+    {
+        await using var held = Open(path);
+        if (held is null || held.Length != bytes.Length)
+        {
+            return false;
+        }
+
+        var contents = new byte[bytes.Length];
+        await held.ReadExactlyAsync(contents, cancellationToken);
+        return contents.AsSpan().SequenceEqual(bytes);
+    }
+
     private static Stream? Open(string path)
     {
         try
         {
-            return File.OpenRead(path);
+            return File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         }
         catch (FileNotFoundException)
         {

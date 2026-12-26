@@ -182,6 +182,29 @@ public sealed class PreviewAssetTests
         Assert.Empty(cdn.Asked);
     }
 
+    [Fact]
+    public async Task A_second_cache_fill_can_finish_while_the_first_reader_is_still_streaming()
+    {
+        await using var database = await CreateAsync(new FakeCdn());
+        var store = Store(database);
+        var version = PreviewAssetCache.VersionOf(await GiveAsync(database));
+        var token = TestContext.Current.CancellationToken;
+
+        // A stale half on disk is repaired before either reader opens it.
+        await store.WriteImageAsync(Sprite, version, [9, 8], token);
+        await store.WriteImageAsync(Sprite, version, [1, 2], token);
+        await using var reader = store.OpenImage(Sprite, version);
+        Assert.NotNull(reader);
+        await store.WriteImageAsync(Sprite, version, [1, 2], token);
+
+        var bytes = new byte[2];
+        await reader.ReadExactlyAsync(bytes, token);
+        Assert.Equal(new byte[] { 1, 2 }, bytes);
+        var image = store.ImagePathOf(Sprite, version);
+        Assert.Equal(bytes, await store.ReadAsync(image, token));
+        Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(image)!, "*.part"));
+    }
+
     /// <summary>
     /// Two readers of one preview do not fight: they fetch the same version
     /// into the same two names and both write the same value. The second read
