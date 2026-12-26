@@ -20,14 +20,21 @@ public sealed class ReviewQueue(FabDbContext context, PreviewHashEvidence eviden
         ReviewQueueGroup? group,
         Guid? downloadId,
         int page,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid? fileId = null)
     {
         var wanted = Paging.Wanted(page);
-        IQueryable<ArrivingFileRow> InScope(IQueryable<ArrivingFileRow> rows) =>
-            downloadId is null ? rows : rows.Where(row => row.DownloadId == downloadId);
+        IQueryable<ArrivingFileRow> InScope(IQueryable<ArrivingFileRow> rows)
+        {
+            if (downloadId is not null)
+            {
+                rows = rows.Where(row => row.DownloadId == downloadId);
+            }
+            return fileId is null ? rows : rows.Where(row => row.Id == fileId);
+        }
 
         var open = InScope(group is { } one ? context.ReviewGroup(one)
-            : downloadId is null ? context.ReviewWaiting()
+            : downloadId is null && fileId is null ? context.ReviewWaiting()
             : context.ArrivingFiles.Where(row => row.Reason != null)).AsNoTracking();
 
         var counts = new ReviewQueueCounts(

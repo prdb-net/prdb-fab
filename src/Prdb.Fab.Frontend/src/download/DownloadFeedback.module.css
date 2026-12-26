@@ -14,6 +14,12 @@
   border-radius: var(--radius);
   box-shadow: 0 .6rem 1.8rem var(--shadow);
 }
+/* Leave the filters reachable, then keep the bottom of a scrolled grid
+   clear for its return button and the last row of actions. */
+:global(body:has(main[data-card-size]):not(:has([data-back-to-filters]))) .floating {
+  bottom: calc(var(--nav-bottom, env(safe-area-inset-bottom)) + .75rem);
+  top: auto;
+}
 .inline { max-height: 24dvh; }
 .receipt {
   align-items: start;

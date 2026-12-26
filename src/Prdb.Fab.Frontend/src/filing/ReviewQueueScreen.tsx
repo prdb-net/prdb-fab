@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import {
@@ -10,17 +10,24 @@ import {
   fileReviewAs,
   previewReviewDelete,
   readReviewQueue,
+  readVideoActivity,
   reviewContactSheetUrl,
   replaceFromReview,
   searchReviewVideos,
+  type CatalogueVideoFilter,
   type ReviewConfirmVerdict,
   type ReviewQueueEntry,
   type ReviewQueueGroup,
   type ReviewSelectionPreview,
   type ReviewVideo,
 } from '../api/client.ts'
+import { activityKey, downloadLabel } from '../catalogue/activity.ts'
 import { Artwork } from '../catalogue/Grid.tsx'
+import { VideoFilters } from '../catalogue/VideoFilters.tsx'
 import { ConfirmationDialog } from '../ui/ConfirmationDialog.tsx'
+import { gridData, nextPage } from '../ui/gridQuery.ts'
+import { LoadMore } from '../ui/LoadMore.tsx'
+import { ReturnLink, returnPage } from '../ui/navigation.tsx'
 import { PageNotice } from '../ui/PageNotice.tsx'
 import { Pager } from '../ui/Pager.tsx'
 import { choice, readPaged, useListAddress } from '../ui/paging.ts'
@@ -44,15 +51,17 @@ export function ReviewQueueScreen() {
   const { parameters, page, change, goTo } = useListAddress()
   const shown = choice<Shown>(parameters.get('group'), groups.map((group) => group.value), '')
   const download = parameters.get('download') || undefined
+  const file = parameters.get('file') || undefined
+  const back = returnPage(parameters.get('from'))
   const openId = parameters.get('entry')
   const [selected, setSelected] = useState<string[]>([])
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const [deleteConfirmation, setDeleteConfirmation] = useState<ReviewSelectionPreview | null>(null)
-  useEffect(() => setSelected([]), [page, shown, download])
+  useEffect(() => setSelected([]), [page, shown, download, file])
 
   const queue = useQuery({
-    queryKey: ['review-queue', shown, download, page],
-    queryFn: () => readReviewQueue({ group: shown || undefined, download, page }),
+    queryKey: ['review-queue', shown, download, file, page],
+    queryFn: () => readReviewQueue({ group: shown || undefined, download, file, page }),
     placeholderData: keepPreviousData,
   })
   /**
@@ -69,6 +78,9 @@ export function ReviewQueueScreen() {
     await Promise.all([
       queries.invalidateQueries({ queryKey: ['review-queue'] }),
       queries.invalidateQueries({ queryKey: ['review-queue-count'] }),
+      queries.invalidateQueries({ queryKey: ['catalogue'] }),
+      queries.invalidateQueries({ queryKey: ['library'] }),
+      queries.invalidateQueries({ queryKey: activityKey }),
       queries.invalidateQueries({ queryKey: ['dashboard'] }),
     ])
   }
@@ -140,12 +152,13 @@ export function ReviewQueueScreen() {
   const active = groups.find((group) => group.value === shown)!
 
   return <main className={styles.screen} aria-busy={queue.isFetching}>
+    {back && <ReturnLink to={back.to}>← {back.label}</ReturnLink>}
     <header className={styles.heading}>
       <h1>Review queue</h1>
-      {data && <span className={styles.quiet}>{waiting} waiting</span>}
+      {data && !file && <span className={styles.quiet}>{waiting} waiting</span>}
     </header>
 
-    <div className={styles.reviewGroups} role="group" aria-label="Which files to show">
+    {!file && <div className={styles.reviewGroups} role="group" aria-label="Which files to show">
       {groups.map(({ value, label }) => <button
         aria-pressed={shown === value}
         className={value === 'NoMatch' ? styles.reviewGroupApart : undefined}
@@ -153,9 +166,11 @@ export function ReviewQueueScreen() {
         onClick={() => { setFeedback(null); change({ group: value, entry: null }) }}
         type="button"
       >{download && value === '' ? 'All' : label} <span>{countOf(value) ?? ''}</span></button>)}
-    </div>
+    </div>}
     <p className={styles.reviewLede}>
-      {download
+      {file
+        ? <>Showing the file from this Video. <Link to="/review-queue">Show the whole queue</Link></>
+        : download
         ? <>Only the files of one Download are shown. <Link to="/review-queue">Show the whole queue</Link></>
         : active.explanation}
     </p>
@@ -193,10 +208,10 @@ export function ReviewQueueScreen() {
     {queue.isError && <p className={styles.error} role="alert">The Review Queue could not be read.</p>}
     {data && !queue.isPlaceholderData && <PageNotice page={page} pages={pages} />}
     {data && !queue.isPlaceholderData && page <= pages && entries.length === 0 && <div className={styles.empty}>
-      <strong>{waiting === 0 && shown !== 'NoMatch' ? 'Nothing is waiting for you.' : 'No files here.'}</strong>
+      <strong>{file ? 'This file is no longer in the Review queue.' : waiting === 0 && shown !== 'NoMatch' ? 'Nothing is waiting for you.' : 'No files here.'}</strong>
       {shown === '' && noMatch > 0 && <p>{noMatch} file{noMatch === 1 ? ' has' : 's have'} no match at prdb. <Link to="?group=NoMatch">Show {noMatch === 1 ? 'it' : 'them'}</Link></p>}
       {shown !== '' && waiting > 0 && <p><Link to="/review-queue">Show everything waiting for you</Link></p>}
-      {waiting === 0 && <p><Link to="/library">View Library</Link> · <Link to="/status">Check Status</Link></p>}
+      {waiting === 0 && !file && <p><Link to="/library">View Library</Link> · <Link to="/status">Check Status</Link></p>}
     </div>}
 
     <ol className={styles.reviewList}>
@@ -517,36 +532,66 @@ function Picker({ idPrefix, candidates, disabled, onPick }: { idPrefix: string; 
   const listboxId = `review-video-results-${generatedId}`
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
-  const [page, setPage] = useState(1)
   const [activeIndex, setActiveIndex] = useState(-1)
+  const [filter, setFilter] = useState<CatalogueVideoFilter>('All')
+  const scroll = useRef<HTMLDivElement>(null)
+  const [scrolled, setScrolled] = useState(false)
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setQuery(search.trim())
-      setPage(1)
     }, 350)
     return () => window.clearTimeout(timer)
   }, [search])
 
   const live = query.length >= 2
-  const results = useQuery({
-    queryKey: ['review-video-search', query, page],
-    queryFn: ({ signal }) => searchReviewVideos(query, undefined, page, signal),
-    enabled: live,
-  })
   const waitingForQuery = search.trim() !== query
-  const videos = waitingForQuery || (search.trim().length > 0 && search.trim().length < 2)
+  const results = useInfiniteQuery({
+    queryKey: ['review-video-search', query],
+    queryFn: ({ signal, pageParam }) => searchReviewVideos(query, undefined, pageParam, signal),
+    initialPageParam: 1,
+    getNextPageParam: (last, _, requested) => nextPage(last, requested, last.videos.length),
+    select: ({ pages }) => gridData(pages, (data) => data.videos),
+    enabled: live && !waitingForQuery,
+    staleTime: 60_000,
+  })
+  const loaded = waitingForQuery || (search.trim().length > 0 && search.trim().length < 2)
     ? []
-    : live ? results.data?.videos ?? [] : candidates
-  const total = live ? Number(results.data?.total ?? 0) : candidates.length
-  const pageSize = live ? Number(results.data?.pageSize ?? 20) : Math.max(1, candidates.length)
-  const resultStart = total === 0 ? 0 : (page - 1) * pageSize + 1
-  const resultEnd = Math.min(page * pageSize, total)
+    : live ? results.data?.items ?? [] : candidates
+  const total = live ? results.data?.total ?? 0 : candidates.length
 
-  useEffect(() => setActiveIndex(-1), [query, page])
+  // prdb knows nothing of local holdings. Check loaded results in batches
+  // the size of one search page. A sparse filter must not drain the remote
+  // request budget by automatically fetching pages without any matches.
+  const batches: string[][] = []
+  for (let i = 0; i < loaded.length; i += 20) batches.push(loaded.slice(i, i + 20).map((video) => video.id))
+  const reads = useQueries({
+    queries: batches.map((ids) => ({
+      queryKey: [...activityKey, 'picker', ids],
+      queryFn: ({ signal }: { signal: AbortSignal }) => readVideoActivity(ids, signal),
+      staleTime: 60_000,
+      refetchOnWindowFocus: false,
+    })),
+  })
+  const states = new Map(reads.flatMap((read) => read.data ?? []).map((row) => [row.prdbId, row]))
+  const videos = filter === 'All' ? loaded : loaded.filter(({ id }) => {
+    const row = states.get(id)
+    if (!row) return false
+    if (filter === 'Held') return row.heldQualities.length > 0
+    if (filter === 'Outstanding') return Boolean(row.activeDownloadId)
+    return row.heldQualities.length === 0 && !row.activeDownloadId
+  })
+  const lastStart = results.data?.starts.at(-1)?.index ?? 0
+  const lastVisible = filter === 'All' || loaded.slice(lastStart).some((row) => videos.includes(row))
+  useEffect(() => { setActiveIndex(-1); setScrolled(false) }, [search, filter])
 
   const moveActive = (direction: 1 | -1) => {
     if (videos.length === 0) return
+    // Let the next batch arrive instead of wrapping to the first result.
+    if (live && direction === 1 && activeIndex === videos.length - 1 && results.hasNextPage) {
+      if (!results.isFetching && !results.isError) void results.fetchNextPage({ cancelRefetch: false })
+      return
+    }
     setActiveIndex((held) => {
       const next = held < 0 ? (direction > 0 ? 0 : videos.length - 1) : (held + direction + videos.length) % videos.length
       window.requestAnimationFrame(() => document.getElementById(`${listboxId}-${next}`)?.scrollIntoView({ block: 'nearest' }))
@@ -560,7 +605,7 @@ function Picker({ idPrefix, candidates, disabled, onPick }: { idPrefix: string; 
         <label htmlFor={inputId}>File as a prdb video</label>
         <span>Search prdb by title or Actor. Choose the Video this file belongs to; fab will then check whether it can be filed.</span>
       </div>
-      {total > 0 && <span className={styles.quiet}>{live ? `${resultStart}–${resultEnd} of ${total}` : `${total} suggested`}</span>}
+      {loaded.length > 0 && <span className={styles.quiet}>{live ? `${loaded.length} of ${total} loaded` : `${total} suggested`}</span>}
     </div>
     <input
       id={inputId}
@@ -580,42 +625,57 @@ function Picker({ idPrefix, candidates, disabled, onPick }: { idPrefix: string; 
         if (event.key === 'ArrowDown') { event.preventDefault(); moveActive(1) }
         else if (event.key === 'ArrowUp') { event.preventDefault(); moveActive(-1) }
         else if (event.key === 'Enter' && activeIndex >= 0 && videos[activeIndex]) { event.preventDefault(); onPick(videos[activeIndex]) }
-        else if (event.key === 'Escape') { setSearch(''); setQuery(''); setPage(1) }
+        else if (event.key === 'Escape') { setSearch(''); setQuery('') }
       }}
     />
 
+    {loaded.length > 0 && <div className={styles.pickerFilters}>
+      <VideoFilters nested filter={filter} choose={setFilter} />
+      {scrolled && <button className={styles.button} type="button" onClick={() => {
+        scroll.current?.scrollTo({ top: 0 })
+        setActiveIndex(-1)
+        document.getElementById(inputId)?.focus()
+      }}>↑ Back to search</button>}
+    </div>}
     <div className={styles.pickerStatus} role="status" aria-live="polite">
-      {waitingForQuery ? 'Waiting to search…' : search.trim().length === 1 ? 'Type one more character to search.' : results.isFetching ? 'Searching prdb…' : results.isError ? 'prdb could not be searched. Try again.' : live && total === 0 ? 'No videos matched this search.' : !live && candidates.length === 0 ? 'No suggested matches. Search prdb to choose the video.' : ''}
+      {waitingForQuery ? 'Waiting to search…' : search.trim().length === 1 ? 'Type one more character to search.' : results.isFetching ? 'Searching prdb…' : results.isError && !results.isFetchNextPageError ? 'prdb could not be searched. Try again.' : live && total === 0 ? 'No videos matched this search.' : !live && candidates.length === 0 ? 'No suggested matches. Search prdb to choose the video.' : ''}
+      {filter !== 'All' && loaded.length > 0 && (reads.some((read) => read.isError)
+        ? ' Some local statuses could not be read.'
+        : reads.some((read) => read.isPending) ? ' Checking local status…'
+          : ` ${videos.length} matching among ${loaded.length} loaded videos.`)}
     </div>
 
-    {videos.length > 0 && <div className={styles.pickerResults} id={listboxId} role="listbox" aria-label="prdb video results">
-      {videos.map((video, index) => <button
-        className={`${styles.candidate} ${index === activeIndex ? styles.candidateActive : ''}`}
-        disabled={disabled}
-        id={`${listboxId}-${index}`}
-        key={video.id}
-        onClick={() => onPick(video)}
-        onMouseMove={() => setActiveIndex(index)}
-        role="option"
-        aria-selected={index === activeIndex}
-        tabIndex={-1}
-        type="button"
-      >
-        {video.artworkId != null
-          ? <Artwork videoId={video.artworkId} title={video.title} frameClassName={styles.candidateArtwork} imageClassName={styles.candidateImage} absentClassName={styles.candidateArtworkAbsent} />
-          : <span className={styles.candidateArtwork}><span className={styles.candidateArtworkAbsent} aria-hidden="true">▤</span></span>}
-        <span className={styles.candidateBody}>
-          <strong>{video.title}</strong>
-          <span>{[video.site, video.releaseDate ? formatDate(video.releaseDate) : null, video.consensusRuntimeMs != null ? `${formatDuration(Math.round(Number(video.consensusRuntimeMs) / 1000))} consensus` : null].filter(Boolean).join(' · ') || 'No additional details'}</span>
-        </span>
-        <span className={styles.candidateAction}>File as this video</span>
-      </button>)}
-    </div>}
-
-    {live && total > pageSize && <div className={styles.pickerPager}>
-      <button className={styles.button} disabled={page <= 1 || results.isFetching} onClick={() => setPage((held) => held - 1)}>Previous results</button>
-      <span>Page {page} of {Math.ceil(total / pageSize)}</span>
-      <button className={styles.button} disabled={page * pageSize >= total || results.isFetching} onClick={() => setPage((held) => held + 1)}>Next results</button>
+    {loaded.length > 0 && <div className={styles.pickerScroll} key={`${query}:${filter}`} ref={scroll}
+      onScroll={(event) => setScrolled(event.currentTarget.scrollTop > event.currentTarget.clientHeight)}>
+      <div className={styles.pickerResults} id={listboxId} role="listbox" aria-label="prdb video results">
+        {videos.map((video, index) => <button
+          className={`${styles.candidate} ${index === activeIndex ? styles.candidateActive : ''}`}
+          disabled={disabled}
+          id={`${listboxId}-${index}`}
+          key={video.id}
+          onClick={() => onPick(video)}
+          onMouseMove={(event) => {
+            // WebKit can deliver a stationary mousemove as the keyboard scrolls a new row under the pointer.
+            if (event.movementX || event.movementY) setActiveIndex(index)
+          }}
+          role="option"
+          aria-selected={index === activeIndex}
+          tabIndex={-1}
+          type="button"
+        >
+          {video.artworkId != null
+            ? <Artwork videoId={video.artworkId} title={video.title} frameClassName={styles.candidateArtwork} imageClassName={styles.candidateImage} absentClassName={styles.candidateArtworkAbsent} />
+            : <span className={styles.candidateArtwork}><span className={styles.candidateArtworkAbsent} aria-hidden="true">▤</span></span>}
+          <span className={styles.candidateBody}>
+            <strong>{video.title}</strong>
+            {states.get(video.id)?.heldQualities.length ? <span>In Library · {states.get(video.id)?.heldQualities.join(', ')}</span> : null}
+            {states.get(video.id)?.activeDownloadId && <span>{downloadLabel(states.get(video.id)!)}</span>}
+            <span>{[video.site, video.releaseDate ? formatDate(video.releaseDate) : null, video.consensusRuntimeMs != null ? `${formatDuration(Math.round(Number(video.consensusRuntimeMs) / 1000))} consensus` : null].filter(Boolean).join(' · ') || 'No additional details'}</span>
+          </span>
+          <span className={styles.candidateAction}>File as this video</span>
+        </button>)}
+      </div>
+      {live && <LoadMore nested manual={!lastVisible} query={results} label="videos" />}
     </div>}
   </section>
 }

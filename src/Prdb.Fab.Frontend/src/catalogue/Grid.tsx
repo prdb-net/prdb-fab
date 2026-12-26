@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { withReturn } from '../ui/navigation.tsx'
 import { Link, useLocation } from 'react-router'
 
-import { setWanted, type LibraryPage, type VideoCard } from '../api/client.ts'
+import { setWanted, type LibraryPage, type VideoActivity, type VideoCard } from '../api/client.ts'
+import { Icon } from '../ui/Icon.tsx'
 import { relativeDate } from '../ui/relativeDate.ts'
+import { downloadLabel, useGridActivity, type DownloadStatus } from './activity.ts'
 import { CardActions } from './CardActions.tsx'
+import { DownloadProblemLink } from './DownloadProblemLink.tsx'
 import styles from './Grid.module.css'
 import { PreferenceMark, PreferenceProblem } from './PreferenceButton.tsx'
 import { usePreference } from './toggle.ts'
@@ -20,11 +23,13 @@ type LibraryCard = LibraryPage['entries'][number]
  * a card is its to choose.
  */
 export function Grid({
+  activity,
   videos,
   returnTo,
   includeSite = false,
   onOpen,
 }: {
+  activity: ReadonlyMap<string, VideoActivity>
   videos: readonly VideoCard[]
   returnTo: string
   /** Whether the way to the Video's Site is worth offering, which on the Site's own page it is not. */
@@ -34,12 +39,19 @@ export function Grid({
    * grid, which is why it is a callback rather than a destination: nothing is
    * navigated to, and the list stays where it was.
    */
-  onOpen: (video: VideoCard) => void
+  onOpen: (prdbId: string) => void
 }) {
   return (
     <CardGrid>
       {videos.map((video) => (
-        <CatalogueCard includeSite={includeSite} key={video.id} onOpen={onOpen} returnTo={returnTo} video={video} />
+        <CatalogueCard
+          activity={activity.get(video.prdbId)}
+          includeSite={includeSite}
+          key={video.prdbId}
+          onOpen={onOpen}
+          returnTo={returnTo}
+          video={video}
+        />
       ))}
     </CardGrid>
   )
@@ -54,23 +66,27 @@ export function LibraryGrid({
   menu: (entry: LibraryCard) => ReactNode
 }) {
   const location = useLocation()
+  const { grid, states } = useGridActivity(entries)
   return (
-    <CardGrid>
-      {entries.map((entry) => (
-        <Card
-          artwork={<Artwork fallbackLabel={entry.site ?? undefined} title={entry.title} videoId={entry.artworkId} />}
-          key={entry.id}
-          menu={menu(entry)}
-          meta={<SiteAndDate releaseDate={entry.releaseDate} site={entry.site} />}
-          note={entry.catalogueNotice}
-          runtime={describeRuntime(entry.runtimeSeconds)}
-          /* Everything here is in the Library, so the card says what is held. */
-          status={<span className={styles.held} title={entry.qualities.join(', ')}>{shortQualities(entry.qualities)}</span>}
-          title={entry.title}
-          to={withReturn(`/library/${entry.id}`, location.pathname + location.search)}
-        />
-      ))}
-    </CardGrid>
+    <div ref={grid}>
+      <CardGrid>
+        {entries.map((entry) => (
+          <Card
+            artwork={<Artwork fallbackLabel={entry.site ?? undefined} title={entry.title} videoId={entry.artworkId} />}
+            key={entry.id}
+            menu={menu(entry)}
+            meta={<SiteAndDate releaseDate={entry.releaseDate} site={entry.site} />}
+            note={entry.catalogueNotice}
+            prdbId={entry.id}
+            problem={<DownloadProblemLink problem={(states.get(entry.id) ?? entry).downloadProblem} returnTo={location.pathname + location.search} title={entry.title} />}
+            runtime={describeRuntime(entry.runtimeSeconds)}
+            status={statusOf(states.get(entry.id) ?? { ...entry, heldQualities: entry.qualities }, true)}
+            title={entry.title}
+            to={withReturn(`/library/${entry.id}`, location.pathname + location.search)}
+          />
+        ))}
+      </CardGrid>
+    </div>
   )
 }
 
@@ -96,17 +112,22 @@ export function CardGridLoading({ portraits = false }: { portraits?: boolean }) 
   )
 }
 
-function CatalogueCard({
-  video,
+// Appending a batch or refreshing visible badges should leave the hundreds
+// of unchanged cards above them alone.
+const CatalogueCard = memo(function CatalogueCard({
+  video: original,
+  activity,
   returnTo,
   includeSite,
   onOpen,
 }: {
+  activity?: VideoActivity
   video: VideoCard
   returnTo: string
   includeSite: boolean
-  onOpen: (video: VideoCard) => void
+  onOpen: (prdbId: string) => void
 }) {
+  const video = activity ? { ...original, ...activity } : original
   const wanted = usePreference(video.wanted, (desired) => setWanted(video.prdbId, desired))
 
   return (
@@ -119,15 +140,18 @@ function CatalogueCard({
       )}
       meta={<SiteAndDate releaseDate={video.releaseDate} site={video.site} />}
       note={noteOf(video)}
-      onOpen={() => onOpen(video)}
+      onOpen={() => onOpen(video.prdbId)}
       prdbId={video.prdbId}
-      problem={<PreferenceProblem preference={wanted} />}
+      problem={<>
+        <DownloadProblemLink problem={video.downloadProblem} returnTo={returnTo} title={video.title} />
+        <PreferenceProblem preference={wanted} />
+      </>}
       runtime={describeRuntime(video.durationMs == null ? null : Number(video.durationMs) / 1000)}
       status={statusOf(video)}
       title={video.title}
     />
   )
-}
+})
 
 /**
  * One card: a picture with at most three things on it, a title, one line, and
@@ -161,7 +185,7 @@ export function Card({
   runtime?: string | null
   /** The yes-or-no kept in the prdb account, on the picture. */
   mark?: ReactNode
-  /** Why that was refused, which does not fit on the picture. */
+  /** A problem and a way to resolve it, independent of the picture. */
   problem?: ReactNode
   /** Beside the title, for a card with no row of actions. */
   menu?: ReactNode
@@ -175,7 +199,7 @@ export function Card({
     <li className={styles.card}>
       <div className={styles.visual}>
         {to
-          ? <Link aria-hidden="true" className={styles.opener} tabIndex={-1} to={to}>{artwork}</Link>
+          ? <Link aria-hidden="true" className={styles.opener} data-video={prdbId} tabIndex={-1} to={to}>{artwork}</Link>
           : <button
               aria-label={`Preview ${title}`}
               className={styles.opener}
@@ -363,23 +387,31 @@ export function ArtworkFallback({ title, label, className = styles.absent }: { t
   )
 }
 
-/** Where a Video is on its way into the Library. Nothing, for one that is not. */
-function statusOf(video: VideoCard): ReactNode {
-  if (video.activeDownloadId) {
-    return (
-      <span className={styles.downloading}>
-        {video.activeDownloadState === 'Completed' ? 'Processing' : 'Downloading'}
-      </span>
-    )
-  }
-
+/** A second Quality may be on its way while the first is already held. */
+function statusOf(video: DownloadStatus & Pick<VideoCard, 'heldQualities'>, library = false): ReactNode {
   const held = video.heldQualities ?? []
-  if (held.length === 0) return null
+  const download = downloadLabel(video)
+  if (!download && !held.length) return null
 
   return (
-    <span className={styles.held} title={`In Library: ${held.join(', ')}`}>
-      In Library · {shortQualities(held)}
-    </span>
+    <>
+      {held.length > 0 && (
+        <span className={styles.held} title={`In Library: ${held.join(', ')}`}>
+          <Icon name="check" />
+          {!library && <span className={styles.heldLabel}>In Library</span>}
+          <span className={styles.quality}>{shortQualities(held)}</span>
+        </span>
+      )}
+      {download && (
+        <span className={styles.downloading} data-unknown={video.activeSubmissionState === 'Unknown'}>
+          <Icon name="download" />
+          {video.downloadPercent == null ? download : <>
+            <span className={styles.downloadName}>Downloading </span>
+            <span>{video.downloadPercent}%</span>
+          </>}
+        </span>
+      )}
+    </>
   )
 }
 

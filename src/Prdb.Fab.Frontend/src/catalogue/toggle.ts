@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import type { AccountPreferenceVerdict } from '../api/client.ts'
+import { activityKey } from './activity.ts'
 
 /**
  * One yes-or-no about a Video, a Site or an Actor that the prdb account keeps.
@@ -21,6 +22,7 @@ export function usePreference(
       if (verdict.outcome === 'Updated') {
         await Promise.all([
           cache.invalidateQueries({ queryKey: ['catalogue'] }),
+          cache.invalidateQueries({ queryKey: activityKey }),
           ...alsoStale.map((name) => cache.invalidateQueries({ queryKey: [name] })),
         ])
       }

@@ -9,6 +9,9 @@ import {
   type LibraryEntrySort,
 } from '../api/client.ts'
 import { CardGridLoading, LibraryGrid } from '../catalogue/Grid.tsx'
+import { VideoFilters } from '../catalogue/VideoFilters.tsx'
+import { Icon } from '../ui/Icon.tsx'
+import { useGridQuery } from '../ui/gridQuery.ts'
 import list from '../ui/List.module.css'
 import { Filters, ListPage, ListResults } from '../ui/ListPage.tsx'
 import { choice, useListAddress } from '../ui/paging.ts'
@@ -39,24 +42,25 @@ const sortLabels: Record<LibraryEntrySort, string> = {
   TitleDescending: 'Title, Z–A',
 }
 
-const noFilters = { search: null, site: null, actor: null, quality: null, confirmed: null }
+const noFilters = { search: null, site: null, actor: null, quality: null, confirmed: null, filter: null }
 
 export function LibraryScreen() {
   const location = useLocation()
-  const { parameters, page, change, goTo } = useListAddress()
+  const { parameters, change } = useListAddress()
   const search = parameters.get('search') ?? ''
   const site = parameters.get('site') ?? ''
   const actor = parameters.get('actor') ?? ''
   const quality = parameters.get('quality') ?? ''
   const confirmed = choice(parameters.get('confirmed'), confirmations, '')
+  const inProgress = parameters.get('filter') === 'Outstanding'
   const sort = choice(parameters.get('sort'), sorts, 'FiledAtDescending')
-  const library = useQuery({
-    queryKey: ['library', search, site, actor, quality, confirmed, sort, page],
-    queryFn: () => readLibrary({ search, site, actor, quality, confirmed, sort, page }),
-    placeholderData: (held) => held,
+  const library = useGridQuery({
+    queryKey: ['library', search, site, actor, quality, confirmed, sort, inProgress],
+    read: (page, signal) => readLibrary({ search, site, actor, quality, confirmed, sort, page, inProgress }, signal),
+    rows: (data) => data.entries,
   })
-  const data = library.data
-  const total = Number(data?.total ?? 0)
+  const data = library.data?.first
+  const total = library.data?.total ?? 0
   const filters = [
     { key: 'search', label: search && `Title · ${search}` },
     { key: 'site', label: site && `Site · ${data?.filters.sites.find((item) => String(item.id) === site)?.name ?? site}` },
@@ -65,7 +69,7 @@ export function LibraryScreen() {
     { key: 'confirmed', label: confirmed && (confirmed === 'yes' ? 'Confirmed' : 'Not confirmed') },
   ].filter((item) => item.label)
   const active = filters.filter((item) => item.key !== 'search').length
-  const filtered = filters.length > 0
+  const filtered = filters.length > 0 || inProgress
   // These filter options describe the whole held Library, not just this page.
   const hasHeldEntries = total > 0 || (data?.filters.qualities.length ?? 0) > 0
 
@@ -113,9 +117,22 @@ export function LibraryScreen() {
               {sorts.map((value) => <option key={value} value={value}>{sortLabels[value]}</option>)}
             </select>
           </Filters>
+          <VideoFilters
+            choices={['Held', 'Outstanding']}
+            filter={inProgress ? 'Outstanding' : 'Held'}
+            choose={(value) => change({ filter: value === 'Outstanding' ? value : null })}
+          >
+            <Link
+              className={list.chip}
+              title="Search the Catalogue for Videos you do not have yet"
+              to={`/search?filter=Available${search ? `&search=${encodeURIComponent(search)}` : ''}`}
+            >
+              Not held <Icon name="external" />
+            </Link>
+          </VideoFilters>
         </div>
       )}
-      {filtered && (
+      {filters.length > 0 && (
         <div aria-label="Active filters" className={styles.activeFilters} role="group">
           {filters.map(({ key, label }) => (
             <button aria-label={`Remove filter ${label}`} className={list.chip} key={key} onClick={() => filter(key, '')} type="button">
@@ -136,16 +153,13 @@ export function LibraryScreen() {
           <p><Link to="/">Browse Videos</Link> · <Link to="/downloads">View Downloads</Link></p>
           <p>Expected something here? <Link to="/status">Check Status</Link>.</p>
         </>}
-        goTo={goTo}
         loading={<CardGridLoading />}
         of="the Library"
-        page={page}
-        paged={(answer) => answer}
         query={library}
       >
-        {(answer) => (
+        {(entries) => (
           <LibraryGrid
-            entries={answer.entries}
+            entries={entries}
             menu={(entry) => <LibraryCardActions entry={entry} returnTo={location.pathname + location.search} />}
           />
         )}

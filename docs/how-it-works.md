@@ -12,6 +12,43 @@ picture per video. **What's new**, **Search**, **Sites**, **Actors** and
 **Wanted** show that catalogue. Wanted and Favourite actions are written to
 prdb through the same governed connection used by the background sync.
 
+Scroll near the end of a grid to load more cards. **Load more** also works
+with the keyboard. If the next read fails, the cards you have stay in place
+and **Try again** repeats that read. A shared link opens at the saved section
+of the list. **Back to start** keeps the same search and filters.
+When the filters scroll out of sight, the floating arrow takes you back
+to them. On narrow screens the arrow appears above the navigation bar.
+
+Choose **In Library** for Videos you hold, **In progress** for queued,
+downloading and processing Videos, or **Not held** for Videos you neither
+hold nor have on the way. A Video can match both of the first two filters.
+Select the active filter again to clear it. The counts in Sites and Actors
+follow the filter, and opening a card carries that choice into its Videos.
+Inside the Library, **In progress** shows additional copies on their way.
+**Not held** opens Search with the same title text.
+
+**What's new** includes Videos already in your Library and Videos on their
+way there. Choose **Ready to download** to see only Videos you can start
+from a card. Starting one leaves the card where you clicked, even if it no
+longer matches that filter. The count still reflects the matching Videos.
+Changing the filter or leaving the list clears these extra cards.
+
+The card and Preview show **Queued** or **Submitting** while fab hands the job
+to SABnzbd, then **Downloading** once SABnzbd accepts it. **Unconfirmed**
+means fab could not tell whether SABnzbd received the job. Use **View
+Download** to check it. **Processing** covers the wait for collection,
+identification and filing. **In Library** shows the best Quality you hold
+and how many others you have. If another version is on its way, both marks
+stay visible. To request a specific alternative, open the card menu and
+choose **Find another Release**.
+
+When SABnzbd reports a percentage, you can see it on the picture and in
+Preview. A full 100% still means the file may need processing. Open the
+warning on a card to inspect the failed Download or go straight to the
+file in the Review queue. In the queue's Video picker, status filters
+apply to loaded results. If a batch has no matches, use **Load more**
+to ask prdb for the next one.
+
 Wanted changes are checked at a target interval of **30 minutes on Basic/Plus**,
 **15 minutes on Premium**, and **5 minutes on Ultra**. The active package is read
 from prdb at key verification and refreshed daily and after restart. Unknown or

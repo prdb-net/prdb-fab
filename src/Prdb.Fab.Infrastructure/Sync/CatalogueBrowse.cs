@@ -35,6 +35,7 @@ public sealed class CatalogueBrowse(
     FeedCursors cursors,
     UserPreviews userPreviews,
     ReleaseRankings rankings,
+    DownloadProgress progress,
     TimeProvider time)
 {
     /// <summary>
@@ -158,8 +159,7 @@ public sealed class CatalogueBrowse(
         return query.Where(video => video.SiteId == null
             || !ignored.Contains(video.SiteId.Value)
             || context.VideoFiles.Any(file => file.LibraryEntryVideoId == video.PrdbId)
-            || context.Downloads.Any(download => download.VideoId == video.PrdbId
-                && (download.State == DownloadState.Outstanding || download.State == DownloadState.Completed)));
+            || ActiveDownloads.ForCards(context).Any(download => download.VideoId == video.PrdbId));
     }
 
     public async Task ObserveWhatsNewAsync(
@@ -300,8 +300,7 @@ public sealed class CatalogueBrowse(
             CatalogueVideoFilter.Held => query.Where(row =>
                 context.VideoFiles.Any(file => file.LibraryEntryVideoId == row.PrdbId)),
             CatalogueVideoFilter.Outstanding => query.Where(row =>
-                context.Downloads.Any(download =>
-                    download.VideoId == row.PrdbId && download.State == DownloadState.Outstanding)),
+                ActiveDownloads.ForCards(context).Any(download => download.VideoId == row.PrdbId)),
             _ => throw new ArgumentOutOfRangeException(nameof(filter), filter, null),
         };
     }
@@ -318,7 +317,8 @@ public sealed class CatalogueBrowse(
         int page,
         CatalogueScope scope,
         bool heldOnly,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CatalogueVideoFilter filter = CatalogueVideoFilter.All)
     {
         var wanted = Paging.Wanted(page);
         var query = context.CatalogueSites.AsNoTracking();
@@ -334,11 +334,16 @@ public sealed class CatalogueBrowse(
                 ignored.SitePrdbId == row.PrdbId && ignored.Ignored));
         }
 
-        if (heldOnly)
+        // Keep old held=true bookmarks working. Apply the same predicate to
+        // membership, count and cover as to the Videos behind the card.
+        if (heldOnly && filter == CatalogueVideoFilter.All)
         {
-            query = query.Where(row => context.CatalogueVideos.Any(video =>
-                video.SiteId == row.Id
-                && context.VideoFiles.Any(file => file.LibraryEntryVideoId == video.PrdbId)));
+            filter = CatalogueVideoFilter.Held;
+        }
+        var matching = await FilteredAsync(context.CatalogueVideos, filter, cancellationToken);
+        if (filter != CatalogueVideoFilter.All)
+        {
+            query = query.Where(row => matching.Any(video => video.SiteId == row.Id));
         }
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -349,7 +354,7 @@ public sealed class CatalogueBrowse(
 
         var total = await query.CountAsync(cancellationToken);
         var sites = await query
-            .OrderByDescending(row => context.CatalogueVideos.Count(video => video.SiteId == row.Id))
+            .OrderByDescending(row => matching.Count(video => video.SiteId == row.Id))
             .ThenBy(row => row.Title)
             .ThenBy(row => row.Id)
             .Skip(Paging.Skip(wanted, APage))
@@ -358,12 +363,12 @@ public sealed class CatalogueBrowse(
                 row.PrdbId,
                 row.Title,
                 row.Network,
-                context.CatalogueVideos.Count(video => video.SiteId == row.Id),
-                context.CatalogueVideos.Count(video =>
+                matching.Count(video => video.SiteId == row.Id),
+                matching.Count(video =>
                     video.SiteId == row.Id
                     && context.VideoFiles.Any(file => file.LibraryEntryVideoId == video.PrdbId)),
                 context.FavouriteSites.Any(favourite => favourite.SiteId == row.Id),
-                context.CatalogueVideos
+                matching
                     .Where(video => video.SiteId == row.Id)
                     .OrderByDescending(video => video.CreatedAtUtc)
                     .ThenBy(video => video.Id)
@@ -385,7 +390,8 @@ public sealed class CatalogueBrowse(
         string? search,
         int page,
         CatalogueScope scope,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CatalogueVideoFilter filter = CatalogueVideoFilter.All)
     {
         var wanted = Paging.Wanted(page);
         var query = context.CatalogueActors.AsNoTracking();
@@ -405,10 +411,16 @@ public sealed class CatalogueBrowse(
 
         // The number on the card is the number behind it, which leaves out what
         // the Actor's own page leaves out.
-        var offered = Offered(context.CatalogueVideos);
+        var offered = await FilteredAsync(Offered(context.CatalogueVideos), filter, cancellationToken);
+        var matching = context.CatalogueVideoActors.Where(credit => offered.Any(video => video.Id == credit.VideoId));
+        if (filter != CatalogueVideoFilter.All)
+        {
+            query = query.Where(row => matching.Any(credit => credit.ActorId == row.Id));
+        }
+        var ranked = filter == CatalogueVideoFilter.All ? context.CatalogueVideoActors : matching;
         var total = await query.CountAsync(cancellationToken);
         var actors = await query
-            .OrderByDescending(row => context.CatalogueVideoActors.Count(credit => credit.ActorId == row.Id))
+            .OrderByDescending(row => ranked.Count(credit => credit.ActorId == row.Id))
             .ThenBy(row => row.Name)
             .ThenBy(row => row.Id)
             .Skip(Paging.Skip(wanted, APage))
@@ -416,8 +428,7 @@ public sealed class CatalogueBrowse(
             .Select(row => new ActorCard(
                 row.PrdbId,
                 row.Name,
-                context.CatalogueVideoActors.Count(credit => credit.ActorId == row.Id
-                    && offered.Any(video => video.Id == credit.VideoId)),
+                matching.Count(credit => credit.ActorId == row.Id),
                 context.FavouriteActors.Any(favourite => favourite.ActorId == row.Id),
                 row.ProfileImageUrl != null))
             .ToListAsync(cancellationToken);
@@ -441,7 +452,8 @@ public sealed class CatalogueBrowse(
         Guid prdbId,
         string? search,
         int page,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CatalogueVideoFilter filter = CatalogueVideoFilter.All)
     {
         var site = await context.CatalogueSites
             .AsNoTracking()
@@ -463,6 +475,7 @@ public sealed class CatalogueBrowse(
         var videos = context.CatalogueVideos
             .AsNoTracking()
             .Where(row => row.Site != null && row.Site.PrdbId == prdbId);
+        videos = await FilteredAsync(videos, filter, cancellationToken);
 
         return new SiteVideos(
             site,
@@ -475,7 +488,8 @@ public sealed class CatalogueBrowse(
         Guid prdbId,
         string? search,
         int page,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CatalogueVideoFilter filter = CatalogueVideoFilter.All)
     {
         var actor = await context.CatalogueActors
             .AsNoTracking()
@@ -546,9 +560,10 @@ public sealed class CatalogueBrowse(
             .Where(credit => credit.Actor != null && credit.Actor.PrdbId == prdbId)
             .Select(credit => credit.Video!);
 
+        videos = await FilteredAsync(Offered(videos), filter, cancellationToken);
         return new ActorVideos(
             actor with { Aliases = aliases, Bios = bios, Links = links },
-            await VideosAsync(Offered(videos), search, page, CatalogueVideoSort.ReleaseDateDescending, cancellationToken));
+            await VideosAsync(videos, search, page, CatalogueVideoSort.ReleaseDateDescending, cancellationToken));
     }
 
     /// <summary>
@@ -725,9 +740,7 @@ public sealed class CatalogueBrowse(
     private IQueryable<CatalogueVideoRow> Available(IQueryable<CatalogueVideoRow> query) =>
         query.Where(row =>
             !context.VideoFiles.Any(file => file.LibraryEntryVideoId == row.PrdbId)
-            && !context.Downloads.Any(download =>
-                download.VideoId == row.PrdbId
-                && (download.State == DownloadState.Outstanding || download.State == DownloadState.Completed)));
+            && !ActiveDownloads.ForCards(context).Any(download => download.VideoId == row.PrdbId));
 
     /// <summary>
     /// The SQL-sized counterpart of <see cref="ReleaseRankings.ReadyVideosAsync"/>.
@@ -862,32 +875,23 @@ public sealed class CatalogueBrowse(
         };
     }
 
-    private async Task<IReadOnlyList<VideoCard>> WithAvailabilityAsync(
-        IReadOnlyList<VideoCard> videos,
+    /// <summary>A bounded, local refresh for cards already on screen. No ranking or Catalogue count.</summary>
+    public async Task<IReadOnlyList<VideoActivity>> ActivityAsync(
+        Guid[] ids,
         CancellationToken cancellationToken)
     {
-        var ready = await rankings.ReadyVideosAsync(
-            videos.Select(video => video.PrdbId).ToArray(),
-            cancellationToken);
-        var ids = videos.Select(video => video.PrdbId).ToArray();
-        var localIds = videos.Select(video => video.Id).ToArray();
+        var downloads = await ActiveDownloads.ForVideosAsync(context, progress, ids, cancellationToken);
+        // A manual Download also records Wanted intent. Refresh the bookmark
+        // and any pending write with the badges, without re-reading the grid.
         var wanted = await context.WantedVideos
-            .Where(row => localIds.Contains(row.VideoId))
+            .Where(row => ids.Contains(row.Video!.PrdbId))
             .Select(row => row.Video!.PrdbId)
             .ToListAsync(cancellationToken);
-        var activeDownloadRows = await context.Downloads
-            .Where(row => ids.Contains(row.VideoId)
-                && (row.State == DownloadState.Outstanding || row.State == DownloadState.Completed))
-            .Select(row => new { row.Id, row.VideoId, row.State, row.CreatedAt })
-            .ToListAsync(cancellationToken);
-        var activeDownloads = activeDownloadRows
-            .GroupBy(row => row.VideoId)
-            .ToDictionary(
-                group => group.Key,
-                group => group
-                    .OrderByDescending(row => row.CreatedAt)
-                    .ThenByDescending(row => row.Id)
-                    .First());
+        var wantedSet = wanted.ToHashSet();
+        var wantedWrites = await context.AccountPreferenceWrites
+            .Where(row => row.Kind == AccountPreferenceKind.WantedVideo && ids.Contains(row.EntityId))
+            .Select(row => new { row.EntityId, row.Blocked, row.LastFailure })
+            .ToDictionaryAsync(row => row.EntityId, cancellationToken);
         var qualityRows = await context.VideoFiles
             .Where(row => ids.Contains(row.LibraryEntryVideoId))
             .Select(row => new { VideoId = row.LibraryEntryVideoId, row.QualityLabel })
@@ -898,6 +902,24 @@ public sealed class CatalogueBrowse(
             .ToDictionary(
                 group => group.Key,
                 group => (IReadOnlyList<string>)[.. group.Select(row => row.QualityLabel).Order()]);
+        return [.. ids.Distinct().Select(id =>
+        {
+            var download = downloads.GetValueOrDefault(id);
+            return new VideoActivity(id, wantedSet.Contains(id),
+                wantedWrites.TryGetValue(id, out var write) && !write.Blocked, write?.LastFailure,
+                qualities.GetValueOrDefault(id, []),
+                download?.Id, download?.State, download?.SubmissionState, download?.Percent, download?.Problem);
+        })];
+    }
+
+    private async Task<IReadOnlyList<VideoCard>> WithAvailabilityAsync(
+        IReadOnlyList<VideoCard> videos,
+        CancellationToken cancellationToken)
+    {
+        var ids = videos.Select(video => video.PrdbId).ToArray();
+        var ready = await rankings.ReadyVideosAsync(ids, cancellationToken);
+        var localIds = videos.Select(video => video.Id).ToArray();
+        var activity = (await ActivityAsync(ids, cancellationToken)).ToDictionary(row => row.PrdbId);
         var matched = await context.Releases
             .Where(row => row.VideoId.HasValue
                 && localIds.Contains(row.VideoId.Value)
@@ -905,12 +927,6 @@ public sealed class CatalogueBrowse(
             .Select(row => row.VideoId!.Value)
             .Distinct()
             .ToListAsync(cancellationToken);
-        var wantedWrites = await context.AccountPreferenceWrites
-            .Where(row => row.Kind == AccountPreferenceKind.WantedVideo && ids.Contains(row.EntityId))
-            .Select(row => new { row.EntityId, row.Blocked, row.LastFailure })
-            .ToDictionaryAsync(row => row.EntityId, cancellationToken);
-
-        var wantedSet = wanted.ToHashSet();
         var matchedSet = matched.ToHashSet();
         var states = await context.CatalogueVideos.Where(v => ids.Contains(v.PrdbId))
             .Select(v => new { v.PrdbId, v.Available, v.MergedIntoId, v.DurationMs }).ToDictionaryAsync(v => v.PrdbId, cancellationToken);
@@ -921,11 +937,11 @@ public sealed class CatalogueBrowse(
         return [.. videos.Select(video => video with
         {
             DownloadReady = ready.Contains(video.PrdbId),
-            Wanted = wantedSet.Contains(video.PrdbId),
-            WantedSyncPending = wantedWrites.TryGetValue(video.PrdbId, out var write) && !write.Blocked,
-            WantedSyncFailure = wantedWrites.GetValueOrDefault(video.PrdbId)?.LastFailure,
-            Outstanding = activeDownloads.GetValueOrDefault(video.PrdbId)?.State == DownloadState.Outstanding,
-            HeldQualities = qualities.GetValueOrDefault(video.PrdbId, []),
+            Wanted = activity[video.PrdbId].Wanted,
+            WantedSyncPending = activity[video.PrdbId].WantedSyncPending,
+            WantedSyncFailure = activity[video.PrdbId].WantedSyncFailure,
+            Outstanding = activity[video.PrdbId].ActiveDownloadState == DownloadState.Outstanding,
+            HeldQualities = activity[video.PrdbId].HeldQualities,
             Availability = ready.Contains(video.PrdbId)
                 ? VideoAvailability.Ready
                 : matchedSet.Contains(video.Id)
@@ -933,8 +949,11 @@ public sealed class CatalogueBrowse(
                     : VideoAvailability.NoIdentifiedRelease,
             CatalogueNotice = states.TryGetValue(video.PrdbId, out var state) ? CatalogueAvailability.Notice(state.Available, state.MergedIntoId) : null,
             SiteIgnored = video.SitePrdbId is { } siteId && ignoredSites.Contains(siteId),
-            ActiveDownloadId = activeDownloads.GetValueOrDefault(video.PrdbId)?.Id,
-            ActiveDownloadState = activeDownloads.GetValueOrDefault(video.PrdbId)?.State,
+            ActiveDownloadId = activity[video.PrdbId].ActiveDownloadId,
+            ActiveDownloadState = activity[video.PrdbId].ActiveDownloadState,
+            ActiveSubmissionState = activity[video.PrdbId].ActiveSubmissionState,
+            DownloadPercent = activity[video.PrdbId].DownloadPercent,
+            DownloadProblem = activity[video.PrdbId].DownloadProblem,
             DurationMs = state?.DurationMs,
         })];
     }
@@ -991,7 +1010,22 @@ public sealed record VideoCard(
     DownloadState? ActiveDownloadState = null,
     bool SiteIgnored = false,
     string? CatalogueNotice = null,
-    long? DurationMs = null);
+    long? DurationMs = null,
+    DownloadSubmissionState? ActiveSubmissionState = null,
+    int? DownloadPercent = null,
+    DownloadProblem? DownloadProblem = null);
+
+public sealed record VideoActivity(
+    Guid PrdbId,
+    bool Wanted,
+    bool WantedSyncPending,
+    string? WantedSyncFailure,
+    IReadOnlyList<string> HeldQualities,
+    Guid? ActiveDownloadId,
+    DownloadState? ActiveDownloadState,
+    DownloadSubmissionState? ActiveSubmissionState,
+    int? DownloadPercent,
+    DownloadProblem? DownloadProblem);
 
 public enum VideoAvailability
 {

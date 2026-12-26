@@ -1,13 +1,15 @@
-import { useEffect, useId, useState, type ReactNode } from 'react'
-import type { UseQueryResult } from '@tanstack/react-query'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import type { UseInfiniteQueryResult } from '@tanstack/react-query'
+import { Link, useLocation, useSearchParams } from 'react-router'
 
 import { InfoHelp } from './InfoHelp.tsx'
 import { ReturnLink } from './navigation.tsx'
 import styles from './List.module.css'
 import { Loaded } from './Loaded.tsx'
 import { PageNotice } from './PageNotice.tsx'
-import { Pager } from './Pager.tsx'
-import { readPaged, type Paged } from './paging.ts'
+import { LoadMore } from './LoadMore.tsx'
+import { readPage } from './paging.ts'
+import type { GridData } from './gridQuery.ts'
 
 const cardSizeKey = 'prdb-fab.card-size'
 const sizes = ['Compact', 'Standard', 'Large'] as const
@@ -88,29 +90,27 @@ export function ListPage({
  * something else keeps showing its last answer, dimmed, until the next one
  * arrives, so neither the search field nor the reader's place is taken away.
  */
-export function ListResults<T>({
+export function ListResults<T, Row>({
   query,
-  paged,
-  page,
+  display,
   of,
-  goTo,
   loading,
   empty,
   children,
 }: {
-  query: UseQueryResult<T>
-  /** Where the page and the total are in the answer. */
-  paged: (data: T) => Paged
-  /** The page the address asks for, which may not be the one on screen yet. */
-  page: number
+  query: UseInfiniteQueryResult<GridData<T, Row>>
+  /** A just-started Download may stay in place even in a ready-only grid. */
+  display?: Pick<GridData<T, Row>, 'items' | 'starts'>
   /** What is being read, as it appears mid-sentence: "the Library". */
   of: string
-  goTo: (page: number) => void
   loading: ReactNode
   empty: ReactNode
-  children: (data: T) => ReactNode
+  children: (items: Row[]) => ReactNode
 }) {
   const { data } = query
+  const waiting = query.isPlaceholderData
+  const grid = useGridPosition(waiting ? undefined : display?.starts ?? data?.starts)
+  const [parameters] = useSearchParams()
 
   if (data === undefined) {
     return query.isPending
@@ -118,16 +118,25 @@ export function ListResults<T>({
       : <Loaded query={query} of={of}>{() => null}</Loaded>
   }
 
-  const shown = readPaged(paged(data))
-  const waiting = query.isPlaceholderData
-  const unavailable = !waiting && page > shown.pages
+  const { page, pages, total, items } = data
+  const cards = display?.items ?? items
+  const retained = cards.length - items.length
+  const unavailable = !waiting && page > pages && cards.length === 0
+  const first = new URLSearchParams(parameters)
+  first.delete('page')
+  const progress = []
+  if (waiting) progress.push('Updating results…')
+  else if (query.isFetchingNextPage) progress.push('Loading more…')
+  else if (!unavailable && items.length > 0 && pages > 1) {
+    const ofTotal = items.length <= total ? ` of ${total.toLocaleString('en')}` : ''
+    progress.push(`${items.length.toLocaleString('en')}${ofTotal} loaded`)
+    if (!query.hasNextPage) progress.push('End of results')
+  }
+  if (!waiting && retained > 0) progress.push(`${retained} ${retained === 1 ? 'Download' : 'Downloads'} kept in view`)
 
   return (
     <>
-      <p className={styles.srOnly} role="status">
-        {waiting ? `Loading page ${page}. Showing the previous results until it arrives.` : ''}
-      </p>
-      {query.isError && (
+      {query.isRefetchError && (
         <p className={styles.notice} role="alert">
           Could not refresh {of}. This is the last answer.{' '}
           <button className={styles.button} disabled={query.isFetching} onClick={() => void query.refetch()} type="button">
@@ -135,14 +144,67 @@ export function ListResults<T>({
           </button>
         </p>
       )}
+      {!waiting && !unavailable && page > 1 && (
+        <Link className={styles.back} to={{ search: first.toString() }}>↑ Back to start</Link>
+      )}
       {unavailable
-        ? <PageNotice page={page} pages={shown.pages} unavailable />
-        : <div className={waiting ? styles.waiting : undefined}>
-            {shown.total === 0 ? <div className={styles.empty}>{empty}</div> : children(data)}
+        ? <PageNotice page={page} pages={pages} unavailable />
+        : <div className={waiting ? styles.waiting : undefined} inert={waiting} ref={grid}>
+            {cards.length === 0 ? <div className={styles.empty}>{empty}</div> : children(cards)}
           </div>}
-      {!unavailable && <Pager busy={waiting} goTo={goTo} page={shown.page} pages={shown.pages} />}
+      <div className={styles.gridFooter}>
+        <span role="status">{progress.join(' · ')}</span>
+        {!unavailable && <LoadMore query={query} label="results" />}
+      </div>
     </>
   )
+}
+
+/** Replace the current history entry only as the reader crosses a batch.
+ * The Preview owns its address and Back closes it in one step. */
+function useGridPosition(starts?: GridData<unknown, unknown>['starts']) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [parameters, setParameters] = useSearchParams()
+  const { pathname, search } = useLocation()
+  useEffect(() => {
+    const cards = ref.current?.querySelector('ul')?.children
+    if (!cards || !starts || starts.length < 2 || parameters.has('preview')) return
+    const update = () => {
+      // Navigation can precede React's cleanup. A delayed scroll event from
+      // the previous grid must never replace a new search or an open Preview.
+      if (window.location.pathname !== pathname || window.location.search !== search) return
+      // A very tall viewport can fit several batches without scrolling.
+      const line = window.scrollY > 0 ? window.innerHeight / 3 : 0
+      let low = 0
+      let high = starts.length
+      while (high - low > 1) {
+        const mid = Math.floor((high + low) / 2)
+        if (cards[starts[mid].index]?.getBoundingClientRect().top <= line) low = mid
+        else high = mid
+      }
+      const at = starts[low]
+      if (at.page === readPage(parameters)) return
+      const next = new URLSearchParams(parameters)
+      if (at.page === 1) next.delete('page')
+      else next.set('page', String(at.page))
+      setParameters(next, { replace: true, preventScrollReset: true })
+    }
+    // Stepping inside Preview can have moved the grid while its URL was frozen.
+    let timer: number
+    const schedule = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(update, 80)
+    }
+    schedule()
+    window.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+    }
+  }, [parameters, pathname, search, setParameters, starts])
+  return ref
 }
 
 /**

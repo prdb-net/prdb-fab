@@ -19,6 +19,36 @@ before changing the tag — the backup file is deliberately not the whole of it.
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-26
+
+Browse continuously and see which Videos are already in your Library, which
+are on their way and which need your attention.
+
+### Added
+
+- Quick filters for **In Library**, **In progress** and **Not held**.
+  Site and Actor counts follow the filter you carry into their Videos.
+  A floating **Filters** button takes you back to the controls on long grids.
+- Download badges show the percentage when SABnzbd reports one. Follow a
+  problem on a card to the failed Download or the exact Review queue file.
+
+### Changed
+
+- Scroll through **What's new**, **Search**, **Wanted**, **Sites**, **Actors**
+  and **Library** to load more cards. This also works inside a Site or Actor
+  and in the Review queue's Video search. Existing page links still work.
+- **What's new** now opens with all offered Videos, including those downloading
+  or already in your Library. Choose **Ready to download** to narrow the list.
+- Cards and the Preview show the current Download state and the Qualities in
+  your Library together. A Download you start stays visible in a filtered
+  grid until you leave it or change the filters.
+
+### Fixed
+
+- Clicking **Download** on a stale card now checks whether the Video is
+  already held or on its way before starting another Download. You can still
+  choose a specific alternative on the Releases page.
+
 ## [0.28.0] - 2026-12-26
 
 You can now follow work from the Dashboard and return to the exact list you

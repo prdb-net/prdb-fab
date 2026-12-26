@@ -1690,6 +1690,45 @@
         }
       }
     },
+    "/api/catalogue/videos/activity": {
+      "get": {
+        "tags": [
+          "Catalogue"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VideoActivity"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          }
+        }
+      }
+    },
     "/api/catalogue/videos/{prdbId}": {
       "get": {
         "tags": [
@@ -2129,6 +2168,14 @@
               "type": "boolean",
               "default": false
             }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "default": "All",
+              "$ref": "#/components/schemas/CatalogueVideoFilter"
+            }
           }
         ],
         "responses": {
@@ -2178,6 +2225,14 @@
               ],
               "format": "int32",
               "default": 1
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "default": "All",
+              "$ref": "#/components/schemas/CatalogueVideoFilter"
             }
           }
         ],
@@ -2230,6 +2285,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "default": "All",
+              "$ref": "#/components/schemas/CatalogueVideoFilter"
+            }
           }
         ],
         "responses": {
@@ -2279,6 +2342,14 @@
               ],
               "format": "int32",
               "default": 1
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "default": "All",
+              "$ref": "#/components/schemas/CatalogueVideoFilter"
             }
           }
         ],
@@ -3058,6 +3129,14 @@
               "format": "int32",
               "default": 1
             }
+          },
+          {
+            "name": "file",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -3454,6 +3533,14 @@
             "in": "query",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "inProgress",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           }
         ],
@@ -4444,7 +4531,8 @@
           "UnreadableQuality",
           "Unidentified",
           "Duplicate",
-          "EntryMissing"
+          "EntryMissing",
+          null
         ]
       },
       "AutomationCapRequest": {
@@ -6274,7 +6362,9 @@
           "IndexerProblem",
           "ReleaseNotEligible",
           "NoReleasesLeft",
-          "RetryBudgetSpent"
+          "RetryBudgetSpent",
+          "AlreadyDownloading",
+          "AlreadyHeld"
         ]
       },
       "DownloadPage": {
@@ -6391,6 +6481,51 @@
           "videoId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "DownloadProblem": {
+        "required": [
+          "downloadId",
+          "cause",
+          "reviewEntryId",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "downloadId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "cause": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DownloadCause"
+              }
+            ]
+          },
+          "reviewEntryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ArrivingFileReason"
+              }
+            ]
           }
         }
       },
@@ -6688,7 +6823,8 @@
           "Submitted",
           "Pending",
           "Submitting",
-          "Unknown"
+          "Unknown",
+          null
         ]
       },
       "DownloadVerdict": {
@@ -6737,6 +6873,16 @@
           },
           "detail": {
             "type": "string"
+          },
+          "submissionState": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DownloadSubmissionState"
+              }
+            ]
           }
         }
       },
@@ -7358,6 +7504,52 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "activeDownloadId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "activeDownloadState": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DownloadState"
+              }
+            ]
+          },
+          "activeSubmissionState": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DownloadSubmissionState"
+              }
+            ]
+          },
+          "downloadPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "downloadProblem": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DownloadProblem"
+              }
             ]
           }
         }
@@ -11390,6 +11582,91 @@
           }
         }
       },
+      "VideoActivity": {
+        "required": [
+          "prdbId",
+          "wanted",
+          "wantedSyncPending",
+          "wantedSyncFailure",
+          "heldQualities",
+          "activeDownloadId",
+          "activeDownloadState",
+          "activeSubmissionState",
+          "downloadPercent",
+          "downloadProblem"
+        ],
+        "type": "object",
+        "properties": {
+          "prdbId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "wanted": {
+            "type": "boolean"
+          },
+          "wantedSyncPending": {
+            "type": "boolean"
+          },
+          "wantedSyncFailure": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heldQualities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "activeDownloadId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "activeDownloadState": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DownloadState"
+              }
+            ]
+          },
+          "activeSubmissionState": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DownloadSubmissionState"
+              }
+            ]
+          },
+          "downloadPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "downloadProblem": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DownloadProblem"
+              }
+            ]
+          }
+        }
+      },
       "VideoAvailability": {
         "enum": [
           "Ready",
@@ -11513,6 +11790,35 @@
               "string"
             ],
             "format": "int64"
+          },
+          "activeSubmissionState": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DownloadSubmissionState"
+              }
+            ]
+          },
+          "downloadPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "downloadProblem": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DownloadProblem"
+              }
+            ]
           }
         }
       },
