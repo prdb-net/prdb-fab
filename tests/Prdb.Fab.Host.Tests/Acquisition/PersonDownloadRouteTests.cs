@@ -168,6 +168,16 @@ public sealed class PersonDownloadRouteTests
         await using var application = Application(indexer, sabnzbd, prdb);
         using var client = await application.SignedInClientAsync();
         var seeded = await SeedAsync(application);
+        await using (var scheduling = application.Services.CreateAsyncScope())
+        {
+            // The hosted lane turns the same routine this test runs by hand
+            // below, and on a busy machine it can get to the write first.
+            await scheduling.ServiceProvider.GetRequiredService<FabDbContext>().Routines
+                .Where(row => row.Name == AccountPreferenceRoutine.RoutineName)
+                .ExecuteUpdateAsync(
+                    update => update.SetProperty(row => row.DueAt, DateTimeOffset.UtcNow.AddYears(1)),
+                    TestContext.Current.CancellationToken);
+        }
         sabnzbd.BeforeAddFileAnswer = async () =>
         {
             await using var atSubmission = application.Services.CreateAsyncScope();
@@ -404,6 +414,74 @@ public sealed class PersonDownloadRouteTests
         }
         Assert.Equal(1, sabnzbd.Modes.Count(mode => mode == "addfile"));
     }
+
+    [Fact]
+    public async Task A_pending_reservation_somebody_stopped_is_never_submitted()
+    {
+        var sabnzbd = new FakeSabnzbd();
+        await using var application = Application(new NzbIndexer(), sabnzbd);
+        _ = await application.SignedInClientAsync();
+        var seeded = await SeedAsync(application);
+        await using var scope = application.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var context = services.GetRequiredService<FabDbContext>();
+        var release = await context.Releases.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+        var download = PendingDownload(seeded.VideoId, release.IndexerId, release.DerivedReleaseId, release.Title, 0);
+        context.Downloads.Add(download);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var stopped = await services.GetRequiredService<DownloadBrowse>()
+            .StopFollowingAsync([download.Id], TestContext.Current.CancellationToken);
+        Assert.Equal(DownloadSelectionOutcome.Stopped, stopped.Outcome);
+        Assert.Null((await services.GetRequiredService<DownloadSubmissionRoutine>()
+            .RunAsync(null, TestContext.Current.CancellationToken)).Outcome);
+        await services.GetRequiredService<PersonDownloads>()
+            .SubmitPendingAsync(download.Id, TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain("addfile", sabnzbd.Modes);
+        var stored = await context.Downloads.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(DownloadState.Failed, stored.State);
+        Assert.Equal(DownloadCause.Abandoned, stored.Cause);
+    }
+
+    [Fact]
+    public async Task A_reservation_that_cannot_be_submitted_does_not_hold_up_a_newer_one()
+    {
+        var sabnzbd = new FakeSabnzbd();
+        await using var application = Application(new NzbIndexer(), sabnzbd);
+        _ = await application.SignedInClientAsync();
+        var seeded = await SeedAsync(application);
+        await using var scope = application.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        var release = await context.Releases.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+        var stuck = PendingDownload(Guid.NewGuid(), release.IndexerId, "no-longer-cached", "Gone", -5);
+        var current = PendingDownload(seeded.VideoId, release.IndexerId, release.DerivedReleaseId, release.Title, 0);
+        context.Downloads.AddRange(stuck, current);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var result = await scope.ServiceProvider.GetRequiredService<DownloadSubmissionRoutine>()
+            .RunAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, result.ItemsHandled);
+        var rows = await context.Downloads.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(DownloadSubmissionState.Pending, rows.Single(row => row.Id == stuck.Id).SubmissionState);
+        Assert.Equal(DownloadSubmissionState.Submitted, rows.Single(row => row.Id == current.Id).SubmissionState);
+        Assert.Equal(1, sabnzbd.Modes.Count(mode => mode == "addfile"));
+    }
+
+    private static DownloadRow PendingDownload(Guid videoId, Guid indexerId, string identity, string name, int minutes) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        VideoId = videoId,
+        IndexerId = indexerId,
+        DerivedReleaseId = identity,
+        SubmittedName = name,
+        SubmissionState = DownloadSubmissionState.Pending,
+        State = DownloadState.Outstanding,
+        OutstandingSince = DateTimeOffset.UtcNow,
+        OriginIsPerson = true,
+        CreatedAt = DateTimeOffset.UtcNow.AddMinutes(minutes),
+    };
 
     [Fact]
     public async Task An_indexer_redirect_is_not_followed_and_nothing_is_submitted()

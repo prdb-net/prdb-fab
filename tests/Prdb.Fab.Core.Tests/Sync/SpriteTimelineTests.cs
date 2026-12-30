@@ -236,6 +236,18 @@ public sealed class SpriteTimelineTests
         Assert.False(SpriteTimeline.Read(vtt, (0, 0), UserPreviewContract.Tiles).Usable);
     }
 
+    /// <summary>
+    /// A timestamp no clock could show is refused like any other that does not
+    /// parse. Somebody else wrote the file, so it must not be able to throw.
+    /// </summary>
+    [Theory]
+    [InlineData("999999999:00:00.000 --> 999999999:00:01.000")]
+    [InlineData("00:00:NaN --> 00:00:05.000")]
+    public void A_timestamp_that_is_not_a_time_is_refused(string timing)
+    {
+        Assert.False(Read($"WEBVTT\n\n{timing}\nsprite.jpg#xywh=0,0,320,180\n").Usable);
+    }
+
     private static SpriteTimelineResult Read(string vtt) =>
         SpriteTimeline.Read(Encoding.UTF8.GetBytes(vtt), Sheet, UserPreviewContract.Tiles);
 }

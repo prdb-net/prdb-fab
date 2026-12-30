@@ -155,6 +155,11 @@ public sealed class ReviewDecisions(
             .ExecuteDeleteAsync(cancellationToken);
         arrival.VideoId = videoId;
         arrival.SiteId = null;
+        // The person's answer replaces the automatic one, and its provenance
+        // goes with it: neither a changed gate nor the preview-hash sweep may
+        // take back what a person decided (ADR 0062).
+        arrival.Confidence = null;
+        arrival.MatchedBy = null;
         arrival.Reason = null;
         arrival.State = ArrivingFileState.AwaitingFiling;
         arrival.IntendedPath = null;
@@ -176,7 +181,10 @@ public sealed class ReviewDecisions(
             .SingleOrDefaultAsync(row => row.VideoId == videoId, cancellationToken);
         if (entry is null) return Changed();
 
-        context.LibraryEntries.Remove(entry);
+        // The reason was recorded earlier, and a mount may have come back since.
+        // Only a directory that is still gone is corrected in the record.
+        var missing = !Directory.Exists(entry.EntryDirectory);
+        if (missing) context.LibraryEntries.Remove(entry);
         arrival.Reason = null;
         arrival.State = ArrivingFileState.AwaitingFiling;
         arrival.IntendedPath = null;
@@ -187,7 +195,9 @@ public sealed class ReviewDecisions(
 
         return new ReviewDecisionVerdict(
             ReviewDecisionOutcome.QueuedForFiling,
-            "The missing Library Entry record was cleared and the arriving file will be filed as the only copy.");
+            missing
+                ? "The missing Library Entry record was cleared and the arriving file will be filed as the only copy."
+                : "The Entry Directory is present again. The file was returned to ordinary Filing checks.");
     }
 
     public async Task<ReviewDecisionVerdict> ReplaceAsync(

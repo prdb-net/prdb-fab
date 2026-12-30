@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import {
@@ -288,7 +288,18 @@ function Preview({
  * finds itself empty.
  */
 function usePictures(prdbId: string, preview?: VideoPreview) {
-  const ask = useMutation({ mutationFn: () => askForPictures(prdbId) })
+  const cache = useQueryClient()
+  // The Preview was read before the ask existed, so it says nothing is coming
+  // and would never be read again. The id travels with the ask: by the time it
+  // is answered, the sheet may be on another Video.
+  const ask = useMutation({
+    mutationFn: (id: string) => askForPictures(id),
+    onSuccess: (answer, id) => {
+      if (answer.outcome === 'Asked') {
+        void cache.invalidateQueries({ queryKey: ['catalogue', 'preview', id] })
+      }
+    },
+  })
   const { mutate, reset } = ask
 
   useEffect(() => reset(), [prdbId, reset])
@@ -297,8 +308,8 @@ function usePictures(prdbId: string, preview?: VideoPreview) {
     if (!preview || preview.images.length > 0 || preview.picturesComing) return
     if (ask.isPending || ask.isSuccess || ask.isError) return
 
-    mutate()
-  }, [ask.isError, ask.isPending, ask.isSuccess, mutate, preview])
+    mutate(prdbId)
+  }, [ask.isError, ask.isPending, ask.isSuccess, mutate, prdbId, preview])
 }
 
 /**
@@ -376,6 +387,8 @@ function Gallery({
       ref={gallery}
       onKeyDown={(event) => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+        // Alt+Left is the browser's Back, which closes the sheet.
+        if (event.altKey || event.ctrlKey || event.metaKey) return
 
         // The same two keys walk the grid underneath (ADR 0060). Which one they
         // mean is decided by what has focus, so a gallery being used swallows
@@ -447,7 +460,16 @@ function Gallery({
  * their own copy, and the only way to find out is to ask.
  */
 function useUserPreviews(prdbId: string, preview?: VideoPreview) {
-  const ask = useMutation({ mutationFn: () => askForUserPreviews(prdbId) })
+  const cache = useQueryClient()
+  // Read again once asked, and by the id that was asked about, as above.
+  const ask = useMutation({
+    mutationFn: (id: string) => askForUserPreviews(id),
+    onSuccess: (answer, id) => {
+      if (answer.outcome === 'Asked') {
+        void cache.invalidateQueries({ queryKey: ['catalogue', 'preview', id] })
+      }
+    },
+  })
   const { mutate, reset } = ask
 
   useEffect(() => reset(), [prdbId, reset])
@@ -456,8 +478,8 @@ function useUserPreviews(prdbId: string, preview?: VideoPreview) {
     if (!preview || preview.userPreviewsComing) return
     if (ask.isPending || ask.isSuccess || ask.isError) return
 
-    mutate()
-  }, [ask.isError, ask.isPending, ask.isSuccess, mutate, preview])
+    mutate(prdbId)
+  }, [ask.isError, ask.isPending, ask.isSuccess, mutate, prdbId, preview])
 }
 
 /**
@@ -552,9 +574,14 @@ function Sprite({ preview, title }: { preview: UserPreviewCard; title: string })
     enabled: near,
     staleTime: 5 * 60 * 1000,
     // The first answer may be *still coming* while the pair is fetched from the
-    // CDN. That is the one state worth asking about again, and it settles in a
-    // second or two.
-    refetchInterval: (query) => (query.state.data?.coming ? 1500 : false),
+    // CDN. That is the one state worth asking about again, and it usually
+    // settles in a second or two. A dead URL never does, and every ask fetches
+    // from the CDN again, so the waits double and end after about 45 seconds.
+    refetchInterval: (query) => {
+      const { data, dataUpdateCount, errorUpdateCount } = query.state
+      const asked = dataUpdateCount + errorUpdateCount
+      return data?.coming && asked < 6 ? 1500 * 2 ** (asked - 1) : false
+    },
   })
 
   const sheet = useCachedImage(

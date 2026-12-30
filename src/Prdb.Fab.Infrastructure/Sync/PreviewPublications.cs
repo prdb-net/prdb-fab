@@ -31,6 +31,19 @@ namespace Prdb.Fab.Infrastructure.Sync;
 public sealed class PreviewPublications(FabDbContext context, TimeProvider time)
 {
     /// <summary>
+    /// The generated pairs that count towards
+    /// <see cref="PreviewPublicationContract.MostWaiting"/>: every one but
+    /// those a paused request holds, which no upload is coming for. One query,
+    /// so the Status page cannot call a queue full that generation does not.
+    /// </summary>
+    internal static IQueryable<PreviewPublicationRow> InTheUploadQueue(FabDbContext context) =>
+        context.PreviewPublications.Where(
+            row => row.State == PreviewPublicationState.Ready
+                   && !context.PreviewBackfills.Any(
+                       request => request.Id == row.BackfillId
+                                  && request.State == PreviewBackfillState.Paused));
+
+    /// <summary>
     /// Records that a filed Video File is owed a generated preview, where it is
     /// eligible and nothing is owed for it yet.
     /// </summary>

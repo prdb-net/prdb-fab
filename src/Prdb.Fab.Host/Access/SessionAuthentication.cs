@@ -88,6 +88,13 @@ public sealed class SessionAuthenticationHandler(
             return AuthenticateResult.NoResult();
         }
 
+        if (sessions.Extended)
+        {
+            // ADR 0010: extended on use. The browser drops the cookie at the
+            // expiry it was given, however long the row lives on.
+            Context.AppendSessionCookie(token, session.ExpiresAt);
+        }
+
         var identity = new ClaimsIdentity(
             [new Claim(SessionAuthentication.SessionIdClaim, session.Id.ToString())],
             SessionAuthentication.Scheme);

@@ -77,6 +77,45 @@ public sealed class WhatsNewTests
     }
 
     /// <summary>
+    /// The same bulk import, larger than a page: the mark cannot move on a page
+    /// that ends at it, so the run reads on instead of asking for it forever.
+    /// </summary>
+    [Fact]
+    public async Task A_full_page_that_ends_at_the_high_water_mark_is_followed_by_the_next()
+    {
+        var later = Noon.AddMinutes(5);
+        var prdb = new FakePrdbApi()
+            .Answers(Videos, VideoPage([(First, Noon)]))
+            .Answers(Batch, Details([(First, "The First")]))
+            .Answers(Videos, FullPage(Noon))
+            .Answers(Batch, "[]")
+            .Answers(Batch, "[]")
+            .Answers(Videos, VideoPage([(Second, later)]))
+            .Answers(Batch, Details([(Second, "The Second")]));
+
+        await using var database = await CreateAsync(prdb);
+
+        await RunAsync<WhatsNewRoutine>(database);
+        await RunAsync<WhatsNewRoutine>(database);
+
+        var asked = prdb.AskedFor(Videos);
+
+        Assert.Equal(3, asked.Count);
+        Assert.Null(Query(asked[1], "Page"));
+        Assert.Equal("2", Query(asked[2], "Page"));
+        Assert.Equal(Query(asked[1], "CreatedAfter"), Query(asked[2], "CreatedAfter"));
+
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+
+        Assert.True(await context.CatalogueVideos.AnyAsync(
+            row => row.PrdbId == Second,
+            TestContext.Current.CancellationToken));
+        Assert.Equal(later, (await scope.ServiceProvider.GetRequiredService<FeedCursors>()
+            .PositionAsync(Feed.WhatsNew, TestContext.Current.CancellationToken))!.At);
+    }
+
+    /// <summary>
     /// ADR 0013 rests a whole argument on this: <c>VideoSummaryDto</c> carries
     /// no image field, so a row born from a summary would have no artwork and no
     /// way to know it was missing. Every row therefore comes from a detail read,

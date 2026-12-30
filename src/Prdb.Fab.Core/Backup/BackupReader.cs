@@ -53,8 +53,8 @@ public sealed record BackupIntake(
 /// a restore is either of the current shape or is not attempted.
 /// </para>
 /// <para>
-/// <see cref="Upgrades"/> carries one step, and it is the shape every later one
-/// should have: a document that predates a section gets an empty one, because
+/// <see cref="Upgrades"/> carries one step per older format, and the first is the
+/// shape every later one should have: a document that predates a section gets an empty one, because
 /// <em>the section did not exist</em> and <em>the section is empty</em> are the
 /// same installation. The seam was built before there was a step to put in it,
 /// which is why adding the step was three lines rather than a decision.
@@ -106,10 +106,7 @@ public static class BackupReader
                 envelope["formatVersion"] = 3;
             },
 
-            // 3 -> 4: ADR 0064's publication history. A document written before
-            // it existed describes an installation that has submitted nothing,
-            // which is an empty section rather than a missing decision — the
-            // ordinary shape of a step, and the reason this one is two lines.
+            // 4 -> 5: the collection preparation and autopilot sections.
             [4] = envelope =>
             {
                 envelope["collectionPreparations"] = new JsonArray();
@@ -134,6 +131,10 @@ public static class BackupReader
                 envelope["formatVersion"] = 7;
             },
 
+            // 3 -> 4: ADR 0064's publication history. A document written before
+            // it existed describes an installation that has submitted nothing,
+            // which is an empty section rather than a missing decision — the
+            // ordinary shape of a step, and the reason this one is two lines.
             [3] = envelope =>
             {
                 envelope["previewPublications"] = new JsonArray();
@@ -167,7 +168,12 @@ public static class BackupReader
             return NotABackup;
         }
 
-        var version = stated.GetValue<int>();
+        // A number, but not one that names a format.
+        if (!stated.AsValue().TryGetValue<int>(out var version))
+        {
+            return NotABackup;
+        }
+
         var tool = envelope.TryGetPropertyValue("toolVersion", out var wrote)
             && wrote?.GetValueKind() == JsonValueKind.String
                 ? wrote.GetValue<string>()
@@ -202,10 +208,36 @@ public static class BackupReader
             return new BackupIntake(BackupIntakeOutcome.NotABackup, null, version, tool);
         }
 
-        return document is null
+        return document is null || !HasItsSections(document)
             ? new BackupIntake(BackupIntakeOutcome.NotABackup, null, version, tool)
             : new BackupIntake(BackupIntakeOutcome.Read, document, version, tool);
     }
+
+    /// <summary>
+    /// Whether every section a supported format has always had is there. The
+    /// serializer leaves a missing one null, so this is where a damaged file is
+    /// caught. The sections added since are not asked for: a Restore reads
+    /// their absence as empty.
+    /// </summary>
+    private static bool HasItsSections(BackupDocument document) =>
+        document is
+        {
+            Installation: not null,
+            GateAdmissions: not null,
+            Indexers: not null,
+            AutomationRules: not null,
+            AutomationRuleIndexers: not null,
+            LibraryEntries: not null,
+            VideoFiles: not null,
+            Downloads: not null,
+            DownloadOriginRules: not null,
+            ArrivingFiles: not null,
+            ArrivingFileCandidates: not null,
+            ReportedStates: not null,
+            ConfirmedAssignments: not null,
+            OperationLog: not null,
+            AccountPreferenceWrites: not null,
+        };
 
     private static BackupIntake NotABackup { get; } =
         new(BackupIntakeOutcome.NotABackup, null, null, null);

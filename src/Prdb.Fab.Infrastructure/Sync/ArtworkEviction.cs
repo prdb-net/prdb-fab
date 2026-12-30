@@ -45,6 +45,7 @@ public sealed class ArtworkEviction(
     FabDbContext context,
     CataloguePins pins,
     ArtworkStore store,
+    TimeProvider time,
     ILogger<ArtworkEviction> logger)
 {
     /// <summary>
@@ -59,6 +60,15 @@ public sealed class ArtworkEviction(
     public const int ABatch = 500;
 
     /// <summary>
+    /// How old a half-written file is before its writer is taken to be gone.
+    /// </summary>
+    /// <remarks>
+    /// An age rather than every one of them, because a page request may be
+    /// writing one while the sweep runs.
+    /// </remarks>
+    private static readonly TimeSpan AnAbandonedPart = TimeSpan.FromHours(1);
+
+    /// <summary>
     /// Takes the unpinned half back under <paramref name="ceiling"/> and drops
     /// whatever the catalogue no longer names.
     /// </summary>
@@ -66,6 +76,10 @@ public sealed class ArtworkEviction(
         long ceiling = ArtworkCeiling.Bytes,
         CancellationToken cancellationToken = default)
     {
+        // Before the return below, because a write that was killed may have
+        // left the only file there is.
+        store.SweepParts(time.GetUtcNow() - AnAbandonedPart);
+
         var onDisk = Sizes();
 
         if (onDisk.Count == 0)
@@ -105,7 +119,7 @@ public sealed class ArtworkEviction(
         {
             logger.LogInformation(
                 "The artwork cache dropped {Removed} unpinned image(s) and {Orphans} nothing named, "
-                + "leaving {Held} byte(s) of an unpinned {Ceiling}.",
+                + "from {Held} unpinned byte(s) held against a ceiling of {Ceiling}.",
                 removed,
                 orphans.Count,
                 held,

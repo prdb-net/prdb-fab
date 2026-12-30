@@ -12,6 +12,7 @@ public sealed class DownloadSubmissionRoutine(
     PersonDownloads downloads) : IRoutine
 {
     public const string RoutineName = "downloads.submit-pending";
+    private const int BatchSize = 25;
 
     public string Name => RoutineName;
     public Lane Lane => Lane.Live;
@@ -19,18 +20,39 @@ public sealed class DownloadSubmissionRoutine(
 
     public async Task<RunResult> RunAsync(string? target, CancellationToken cancellationToken)
     {
-        var next = await context.Downloads
-            .Where(row => row.SubmissionState == DownloadSubmissionState.Pending)
+        var pending = await context.Downloads
+            .Where(row => row.SubmissionState == DownloadSubmissionState.Pending
+                && row.State == DownloadState.Outstanding)
             .OrderBy(row => row.CreatedAt)
-            .Select(row => (Guid?)row.Id)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (next is null) return RunResult.NothingToDo;
+            .Select(row => row.Id)
+            .Take(BatchSize)
+            .ToListAsync(cancellationToken);
+        if (pending.Count == 0) return RunResult.NothingToDo;
 
-        var verdict = await downloads.SubmitPendingAsync(next.Value, cancellationToken);
-        if (verdict?.Outcome == DownloadOutcome.ReleaseNotEligible)
-            return RunResult.Deferred(TimeSpan.FromSeconds(30), verdict.Detail);
-        return verdict?.Outcome is DownloadOutcome.Submitted or DownloadOutcome.Rejected
-            ? RunResult.Handled(1)
-            : RunResult.Failed(verdict?.Detail ?? "The pending Download disappeared.");
+        // One reservation that cannot be submitted yet says nothing about the
+        // ones behind it, so the turn moves on until one of them is sent.
+        string? waiting = null;
+        string? problem = null;
+        foreach (var id in pending)
+        {
+            var verdict = await downloads.SubmitPendingAsync(id, cancellationToken);
+            switch (verdict?.Outcome)
+            {
+                case DownloadOutcome.Submitted or DownloadOutcome.Rejected:
+                    return RunResult.Handled(1);
+                case DownloadOutcome.ReleaseNotEligible:
+                    waiting ??= verdict.Detail;
+                    break;
+                case DownloadOutcome.IndexerProblem:
+                    problem ??= verdict.Detail;
+                    break;
+                default:
+                    return RunResult.Failed(verdict?.Detail ?? "The pending Download disappeared.");
+            }
+        }
+
+        return problem is null
+            ? RunResult.Deferred(TimeSpan.FromSeconds(30), waiting)
+            : RunResult.Failed(problem);
     }
 }

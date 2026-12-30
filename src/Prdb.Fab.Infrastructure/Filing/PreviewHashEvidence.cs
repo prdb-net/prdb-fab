@@ -58,6 +58,7 @@ public sealed class PreviewHashEvidence(
     /// <returns>How many rows the pass changed.</returns>
     public async Task<int> SweepAsync(CancellationToken cancellationToken)
     {
+        var shown = Shown();
         var eligible = await context.ArrivingFiles
             .AsTracking()
             // Two populations. A file nothing has named yet — which is both the
@@ -66,13 +67,26 @@ public sealed class PreviewHashEvidence(
             // itself named, whatever became of it. What the second is for
             // depends on whether it has been moved: not yet, and the assignment
             // can still be taken back; already, and nothing on disk moves and
-            // the person is told instead.
+            // the person is told instead. A file being moved right now is
+            // neither: its row is what Filing recovers from (ADR 0026).
+            //
+            // Only rows there may be something to do about are read. A row the
+            // evidence says nothing new about stays eligible for good, and two
+            // hundred of those would keep every later file out of the batch.
             .Where(row => row.OsHash != null
                 && ((row.State == ArrivingFileState.AwaitingIdentification
                         && row.Reason == ArrivingFileReason.Unidentified
-                        && row.VideoId == null)
-                    || row.MatchedBy == IdentificationRung.PreviewHash))
-            .OrderBy(row => row.Id)
+                        && row.VideoId == null
+                        && shown.Any(preview => preview.OsHash == row.OsHash!.Trim().ToUpper()))
+                    || (row.MatchedBy == IdentificationRung.PreviewHash
+                        && row.State != ArrivingFileState.Filing
+                        && (!shown.Any(preview => preview.OsHash == row.OsHash!.Trim().ToUpper()
+                                && preview.VideoPrdbId == row.VideoId)
+                            || shown.Any(preview => preview.OsHash == row.OsHash!.Trim().ToUpper()
+                                && preview.VideoPrdbId != row.VideoId)
+                            || context.IdentificationFlags.Any(flag => flag.VideoId == row.VideoId)))))
+            .OrderBy(row => row.State == ArrivingFileState.Filed)
+            .ThenBy(row => row.Id)
             .Take(ABatch)
             .ToListAsync(cancellationToken);
 
@@ -139,9 +153,9 @@ public sealed class PreviewHashEvidence(
             return [];
         }
 
-        var rows = await context.UserPreviews
+        var rows = await Shown()
             .AsNoTracking()
-            .Where(row => row.Shown && !row.Deleted && row.Url.Trim() != "" && row.VideoPrdbId != null && wanted.Contains(row.OsHash))
+            .Where(row => wanted.Contains(row.OsHash))
             .Select(row => new { row.OsHash, VideoId = row.VideoPrdbId!.Value })
             .Distinct()
             .ToListAsync(cancellationToken);
@@ -153,6 +167,10 @@ public sealed class PreviewHashEvidence(
                 group => (IReadOnlyList<Guid>)[.. group.Select(row => row.VideoId).Order()],
                 StringComparer.Ordinal);
     }
+
+    /// <summary>The user previews that count as evidence: linked, and shown by prdb now.</summary>
+    private IQueryable<UserPreviewRow> Shown() => context.UserPreviews
+        .Where(row => row.Shown && !row.Deleted && row.Url.Trim() != "" && row.VideoPrdbId != null);
 
     /// <summary>
     /// What the evidence made of one Arriving File, without changing anything.

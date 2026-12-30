@@ -111,7 +111,7 @@ public sealed class StatusService(
             conditions.Add(Brake("Collection returns hold automatic acquisition", "Review return progress, then explicitly resume automatic acquisition when ready.", "decide", "/settings/library/collection/undo"));
         AddInstallationGaps(conditions, installation, governor);
         AddRecentWindowGaps(conditions, installation, recentCoverage);
-        AddRoutineGaps(conditions, routines, runs, indexers);
+        AddRoutineGaps(conditions, routines, runs, indexers, workSets);
         AddDeferralBrakes(conditions, routines, now);
         AddIndexerBudgetBrakes(conditions, indexers, walkStates, now);
         foreach (var indexer in indexers.Where(row => row.Enabled))
@@ -306,21 +306,26 @@ public sealed class StatusService(
             () => context.VideoFiles.CountAsync(
                 file => !context.LibraryVerifications.Any(answer => answer.VideoFileId == file.Id),
                 cancellationToken));
-        await SetAsync(DownloadFollowingRoutine.RoutineName, async () =>
-        {
-            var outstanding = await context.Downloads.CountAsync(
+        await SetAsync(DownloadFollowingRoutine.RoutineName,
+            () => context.Downloads.CountAsync(
                 row => row.State == DownloadState.Outstanding
                     || row.State == DownloadState.Completed
                         && (row.Storage == null || row.Storage.Trim() == ""),
-                cancellationToken);
+                cancellationToken));
+        await SetAsync(DownloadSubmissionRoutine.RoutineName,
+            () => context.Downloads.CountAsync(
+                row => row.State == DownloadState.Outstanding
+                    && row.SubmissionState == DownloadSubmissionState.Pending,
+                cancellationToken));
+        await SetAsync(DownloadRetryRoutine.RoutineName, async () =>
+        {
             var retryBudget = await context.Installation
                 .Select(row => row.RetryBudget)
                 .SingleAsync(cancellationToken);
-            var retryable = await context.Downloads
-                .GroupBy(row => row.VideoId)
-                .CountAsync(group => group.Count() < retryBudget
-                    && group.All(row => row.State == DownloadState.Failed && row.OriginIsPerson), cancellationToken);
-            return outstanding + retryable;
+            return await DownloadRetryRoutine.Retryable(context, retryBudget)
+                .Select(row => row.VideoId)
+                .Distinct()
+                .CountAsync(cancellationToken);
         });
         await SetAsync(ReportingRoutine.RoutineName,
             () => Task.FromResult(reportingState.FulfilmentBacklog + reportingState.ConfirmedAssignmentBacklog));
@@ -479,12 +484,15 @@ public sealed class StatusService(
         ICollection<StatusCondition> conditions,
         IReadOnlyList<RoutineRow> routines,
         IReadOnlyList<RoutineRunRow> runs,
-        IReadOnlyList<IndexerRow> indexers)
+        IReadOnlyList<IndexerRow> indexers,
+        IReadOnlyDictionary<string, int?> workSets)
     {
         var indexerRoutines = routines.Where(row => row.Target is not null && Guid.TryParse(row.Target, out _)).ToArray();
         foreach (var group in indexerRoutines.GroupBy(row => row.Target!))
         {
             var indexer = indexers.SingleOrDefault(item => item.Id.ToString("D") == group.Key);
+            // Switched off, its routines do nothing and never reset their count.
+            if (indexer is { Enabled: false }) continue;
             var current = group.Where(IsCurrentGap).ToArray();
             var historical = group.Where(row => HadGap(row, runs)).ToArray();
             if (current.Length > 0 || historical.Length > 0)
@@ -501,7 +509,9 @@ public sealed class StatusService(
 
         foreach (var row in routines.Except(indexerRoutines))
         {
-            var current = IsCurrentGap(row);
+            // ADR 0032: an empty work set is never a Gap. The count of failures
+            // stays where it was, because an empty turn is not a run.
+            var current = IsCurrentGap(row) && workSets.GetValueOrDefault(Key(row.Name, row.Target)) is not 0;
             if (!current && !HadGap(row, runs)) continue;
             conditions.Add(new StatusCondition(
                 StatusConditionKind.Gap,
@@ -543,6 +553,8 @@ public sealed class StatusService(
                                                               && !preview.Deleted),
                 cancellationToken);
 
+        var queued = await PreviewPublications.InTheUploadQueue(context).CountAsync(cancellationToken);
+
         var request = await context.PreviewBackfills
             .AsNoTracking()
             .Where(row => row.State == PreviewBackfillState.Running
@@ -553,6 +565,7 @@ public sealed class StatusService(
         return new StatusPublishing(
             counts.GetValueOrDefault(PreviewPublicationState.Intended),
             counts.GetValueOrDefault(PreviewPublicationState.Ready),
+            queued,
             counts.GetValueOrDefault(PreviewPublicationState.Sent),
             shown,
             counts.GetValueOrDefault(PreviewPublicationState.Uncertain),
@@ -599,12 +612,12 @@ public sealed class StatusService(
                 PublicationsRoute));
         }
 
-        if (publishing.Ready >= PreviewPublicationContract.MostWaiting)
+        if (publishing.Queued >= PreviewPublicationContract.MostWaiting)
         {
             conditions.Add(Brake(
                 "The generated preview queue is full",
-                $"{publishing.Ready} generated previews are waiting to be sent, which is the ceiling. "
-                + "Nothing more is generated until the backlog drains.",
+                $"{publishing.Queued} generated previews are waiting to be sent; the limit is "
+                + $"{PreviewPublicationContract.MostWaiting}. Nothing more is generated until the backlog drains.",
                 "file",
                 PublicationsRoute));
         }
@@ -741,8 +754,8 @@ public sealed class StatusService(
 
         // The other way round, and the one that needs the count beside it:
         // ADR 0064 has switching off stop generation and unsent uploads without
-        // dropping what is already made, so the rows wait and the expiry
-        // settles them if nothing changes.
+        // dropping what is already made, so the rows wait until it is switched
+        // on again.
         if (!state.PublishGeneratedPreviews && publishing.Waiting + publishing.Ready > 0)
             conditions.Add(Brake(
                 "Preview publication is off",
@@ -1086,6 +1099,7 @@ public sealed class StatusService(
         or TidyUpRoutine.RoutineName
         or LibraryVerificationRoutine.RoutineName
         or DownloadFollowingRoutine.RoutineName
+        or DownloadRetryRoutine.RoutineName
         or ReportingRoutine.RoutineName
         or AutomaticDecisionRoutine.RoutineName
         or CatalogueRepairRoutine.RoutineName
@@ -1098,7 +1112,7 @@ public sealed class StatusService(
         DiscoveryRoutineNames.Caps or DiscoveryRoutineNames.Walk or DiscoveryRoutineNames.RecentWindow or DiscoveryRoutineNames.CatchUp or DiscoveryRoutineNames.WantedSweep => "sync-indexers",
         DiscoveryRoutineNames.Screening or DiscoveryRoutineNames.BackwardsSearch or DiscoveryRoutineNames.Identification or ArrivalIdentificationRoutine.RoutineName or UnmatchedFilesRoutine.RoutineName => "match",
         AutomaticDecisionRoutine.RoutineName or WantedAutopilotRoutine.RoutineName => "decide",
-        SabnzbdRoutine.RoutineName or DownloadFollowingRoutine.RoutineName => "download",
+        SabnzbdRoutine.RoutineName or DownloadFollowingRoutine.RoutineName or DownloadRetryRoutine.RoutineName or DownloadSubmissionRoutine.RoutineName => "download",
         CollectingRoutine.RoutineName or FilingRoutine.RoutineName or TidyUpRoutine.RoutineName or ReportingRoutine.RoutineName or LibraryVerificationRoutine.RoutineName or CollectionScanRoutine.RoutineName or CollectionPlanningRoutine.RoutineName or CollectionImportRoutine.RoutineName => "file",
         _ => "decide",
     };
@@ -1123,6 +1137,7 @@ public sealed class StatusService(
         DiscoveryRoutineNames.BackwardsSearch => "Backwards screening",
         DiscoveryRoutineNames.Identification => "Release identification",
         LibraryVerificationRoutine.RoutineName => "Library verification",
+        DownloadSubmissionRoutine.RoutineName => "Download submission",
         AutomaticDecisionRoutine.RoutineName => "Automatic decisions",
         "prdb.videos.changes" => "Video changes",
         "prdb.user-previews.preview" => "Video user previews",
@@ -1139,7 +1154,7 @@ public sealed class StatusService(
         PreviewGenerationRoutine.RoutineName or PreviewUploadRoutine.RoutineName => PublicationsRoute,
         var value when UsesPrdb(value) => "/settings/connections/prdb",
         DiscoveryRoutineNames.Caps or DiscoveryRoutineNames.Walk or DiscoveryRoutineNames.RecentWindow or DiscoveryRoutineNames.CatchUp or DiscoveryRoutineNames.WantedSweep when target is not null => $"/settings/connections/indexers/{target}",
-        SabnzbdRoutine.RoutineName or DownloadFollowingRoutine.RoutineName or CollectingRoutine.RoutineName => "/settings/connections/sabnzbd",
+        SabnzbdRoutine.RoutineName or DownloadFollowingRoutine.RoutineName or DownloadSubmissionRoutine.RoutineName or CollectingRoutine.RoutineName => "/settings/connections/sabnzbd",
         AutomaticDecisionRoutine.RoutineName or WantedAutopilotRoutine.RoutineName => "/settings/automation",
         CollectionScanRoutine.RoutineName or CollectionPlanningRoutine.RoutineName or CollectionImportRoutine.RoutineName => "/settings/library/collection",
         CollectionUndoRoutine.RoutineName => "/settings/library/collection/undo",
@@ -1151,6 +1166,10 @@ public sealed class StatusService(
 /// <summary>
 /// ADR 0064's publishing side, counted once for the page that reads it twice.
 /// </summary>
+/// <param name="Queued">
+/// Of <paramref name="Ready"/>, the ones that count towards
+/// <see cref="PreviewPublicationContract.MostWaiting"/>.
+/// </param>
 /// <param name="Submitted">
 /// Accepted by prdb, which ADR 0064 is careful is not the same as public.
 /// </param>
@@ -1165,6 +1184,7 @@ public sealed class StatusService(
 internal sealed record StatusPublishing(
     int Waiting,
     int Ready,
+    int Queued,
     int Submitted,
     int Shown,
     int Uncertain,

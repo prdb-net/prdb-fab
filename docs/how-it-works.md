@@ -149,9 +149,11 @@ the final fallback. From the Releases table, **Download** fetches that exact
 NZB and submits it to the configured SABnzbd category. The choice is recorded
 before the remote write. prdb-fab then polls SABnzbd, shows its own
 Outstanding, Completed and Failed state under **Downloads**, and automatically
-tries the next ranked, unconsumed Release after a release failure. Each Video
-has a budget of three Download attempts; its Release view shows the spent
-attempts, the next choice, and a confirmed reset of that Video's local history.
+tries the next ranked, unconsumed Release after a release failure, as long as
+the Video is still Wanted. Such a retry never goes above the highest Quality
+set here. Each Video has a budget of three Download attempts;
+its Release view shows the spent attempts, the next choice, and a confirmed
+reset of that Video's local history.
 
 ## Wanted automation
 

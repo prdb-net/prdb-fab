@@ -227,6 +227,41 @@ public sealed class VideoBaselineTests
         Assert.Single(api.AskedFor("/videos/batch"));
     }
 
+    [Fact]
+    public async Task A_merge_survivor_prdb_no_longer_has_does_not_hold_up_its_own_tombstone()
+    {
+        var intermediate = Guid.NewGuid();
+        var survivor = Guid.NewGuid();
+        var api = new FakePrdbApi().Answers("/videos/baseline", Page([Video(First)], false))
+            .Answers("/videos/changes", Merged(First, intermediate, Now, more: true))
+            .Answers("/videos/batch", "[]")
+            .Answers("/videos/changes", Merged(intermediate, survivor, Now.AddMinutes(1), more: false))
+            .Answers("/videos/batch", JsonSerializer.Serialize(new[] { Video(survivor, "Survivor", Now) }));
+        await using var db = await CreateAsync(api);
+        await RunAsync<RecentCatalogueRoutine>(db);
+        await RunAsync<VideoFeedRoutine>(db);
+        await using (var scope = db.Scope())
+        {
+            Assert.Equal(First, (await scope.ServiceProvider.GetRequiredService<FeedCursors>().PositionAsync(Feed.VideoChanges, Token))!.SinceId);
+            var held = await scope.ServiceProvider.GetRequiredService<FabDbContext>().CatalogueVideos.ToDictionaryAsync(v => v.PrdbId, Token);
+            Assert.False(held[First].Available);
+            Assert.Equal(intermediate, held[First].MergedIntoId);
+            Assert.False(held[intermediate].Available);
+            Assert.Null(held[intermediate].DeletedAtUtc);
+        }
+        await RunAsync<VideoFeedRoutine>(db);
+        await using var after = db.Scope();
+        var rows = await after.ServiceProvider.GetRequiredService<FabDbContext>().CatalogueVideos.ToDictionaryAsync(v => v.PrdbId, Token);
+        Assert.Equal(survivor, rows[intermediate].MergedIntoId);
+        Assert.Equal("Survivor", rows[survivor].Title);
+    }
+
+    private static string Merged(Guid id, Guid into, DateTimeOffset at, bool more) => JsonSerializer.Serialize(new
+    {
+        items = new[] { new { eventType = "deleted", video = new { id, updatedAtUtc = at, isDeleted = true, mergedIntoId = into } } },
+        hasMore = more, serverTimeUtc = at, nextCursor = new { id, updatedAtUtc = at },
+    });
+
     private static void Observe(PrdbGovernor governor, int remaining)
     {
         using var response = new HttpResponseMessage(HttpStatusCode.OK);

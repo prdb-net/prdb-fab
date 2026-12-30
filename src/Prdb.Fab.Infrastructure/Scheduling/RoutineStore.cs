@@ -139,6 +139,8 @@ public sealed class RoutineStore(
         }
     }
 
+    public void DiscardUnsaved() => context.ChangeTracker.Clear();
+
     /// <summary>
     /// How long until this routine may be due again.
     /// </summary>

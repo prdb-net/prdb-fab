@@ -158,6 +158,8 @@ public static class PreviewPublicationContract
     /// upload: evicting the oldest would mean re-deciding which obligation to
     /// abandon, and stopping means the backlog drains first. The stop is a
     /// Brake — nothing is broken, and what it holds back is what was asked for.
+    /// The pairs of a paused request are not counted, because theirs is a
+    /// backlog that is not draining.
     /// </remarks>
     public const int MostWaiting = 50;
 

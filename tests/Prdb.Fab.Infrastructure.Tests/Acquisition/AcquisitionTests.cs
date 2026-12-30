@@ -566,10 +566,15 @@ public sealed class AcquisitionTests
             context.Downloads.Add(Download(database, seeded.VideoId, seeded.IndexerId, "first", "old"));
             await context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
+            await WantAsync(context, seeded.LocalVideoId);
+
             var routine = scope.ServiceProvider.GetRequiredService<DownloadFollowingRoutine>();
-            await routine.RunAsync(null, TestContext.Current.CancellationToken);
-            await routine.RunAsync(null, TestContext.Current.CancellationToken);
-            await routine.RunAsync(null, TestContext.Current.CancellationToken);
+            var retries = scope.ServiceProvider.GetRequiredService<DownloadRetryRoutine>();
+            for (var turn = 0; turn < 3; turn++)
+            {
+                await routine.RunAsync(null, TestContext.Current.CancellationToken);
+                await retries.RunAsync(null, TestContext.Current.CancellationToken);
+            }
         }
 
         await using (var scope = database.Scope())
@@ -625,6 +630,7 @@ public sealed class AcquisitionTests
                 };
                 context.CatalogueVideos.Add(video);
                 await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+                await WantAsync(context, video.Id);
                 context.Releases.Add(new ReleaseRow
                 {
                     IndexerId = indexerId,
@@ -650,7 +656,7 @@ public sealed class AcquisitionTests
             }
 
             await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-            var result = await scope.ServiceProvider.GetRequiredService<DownloadFollowingRoutine>()
+            var result = await scope.ServiceProvider.GetRequiredService<DownloadRetryRoutine>()
                 .RunAsync(null, TestContext.Current.CancellationToken);
             Assert.Equal(RunOutcome.Succeeded, result.Outcome);
         }
@@ -663,6 +669,185 @@ public sealed class AcquisitionTests
         Assert.All(rows, row => Assert.True(row.OriginIsPerson));
         Assert.Equal(causes.Length, sabnzbd.Modes.Count(mode => mode == "addfile"));
         Assert.Equal(causes.Length, indexerTransport.Requests);
+    }
+
+    [Fact]
+    public async Task A_retry_whose_nzb_is_dead_neither_fails_following_nor_blocks_another_retry()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var sabnzbd = new FollowingHandler
+        {
+            Queue = """{"queue":{"paused":false,"slots":[{"nzo_id":"live","filename":"live","status":"Downloading"}]}}""",
+        };
+        await using var database = await FollowingDatabaseAsync(sabnzbd, new NzbHandler { DeadPath = "/dead" });
+        var dead = await SeedAsync(database);
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        await UseCategoryAsync(context);
+        var good = await AnotherVideoAsync(database, context, dead.IndexerId);
+        var live = await AnotherVideoAsync(database, context, dead.IndexerId);
+        var gone = Release(dead, "gone", 1000, IdentificationConfidence.Exact);
+        gone.DownloadUrl = "https://indexer.invalid/dead";
+        context.Releases.AddRange(gone, Release(good, "good", 1000, IdentificationConfidence.Exact));
+        context.Downloads.AddRange(
+            FailedDownload(database, dead, "dead-first", minutes: 0),
+            FailedDownload(database, good, "good-first", minutes: 1),
+            Download(database, live.VideoId, live.IndexerId, "live", "live"));
+        await WantAsync(context, dead.LocalVideoId);
+        await WantAsync(context, good.LocalVideoId);
+
+        var followed = await scope.ServiceProvider.GetRequiredService<DownloadFollowingRoutine>().RunAsync(null, token);
+        Assert.Equal(RunOutcome.Succeeded, followed.Outcome);
+        var retried = await scope.ServiceProvider.GetRequiredService<DownloadRetryRoutine>().RunAsync(null, token);
+        Assert.Equal(RunOutcome.Succeeded, retried.Outcome);
+        Assert.Equal(1, retried.ItemsHandled);
+        Assert.Equal(TimeSpan.FromMinutes(1), retried.DueIn);
+
+        Assert.Equal(1, await context.Downloads.CountAsync(row => row.VideoId == dead.VideoId, token));
+        Assert.Equal(2, await context.Downloads.CountAsync(row => row.VideoId == good.VideoId, token));
+        Assert.Equal("Downloading", (await context.Downloads.AsNoTracking()
+            .SingleAsync(row => row.VideoId == live.VideoId, token)).LastSabnzbdStatus);
+
+        // Alone, the dead link is a failure of this routine and backs off here.
+        var alone = await scope.ServiceProvider.GetRequiredService<DownloadRetryRoutine>().RunAsync(null, token);
+        Assert.Equal(RunOutcome.Failed, alone.Outcome);
+    }
+
+    [Theory]
+    [InlineData("removed", 0)]
+    [InlineData("ignored", 0)]
+    [InlineData("refused", 1)]
+    [InlineData("wanted", 1)]
+    public async Task A_failed_manual_download_is_retried_only_while_the_video_is_still_wanted(string intent, int submitted)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var sabnzbd = new FollowingHandler();
+        await using var database = await FollowingDatabaseAsync(sabnzbd, new NzbHandler());
+        var seeded = await SeedAsync(database);
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        await UseCategoryAsync(context);
+        context.Releases.Add(Release(seeded, "fresh", 1000, IdentificationConfidence.Exact));
+        context.Downloads.Add(FailedDownload(database, seeded, "first", minutes: 0));
+        if (intent == "wanted") await WantAsync(context, seeded.LocalVideoId);
+        if (intent is "refused" or "ignored")
+        {
+            context.AccountPreferenceWrites.Add(new AccountPreferenceWriteRow
+            {
+                Id = Guid.NewGuid(),
+                Kind = Prdb.Fab.Core.Catalogue.AccountPreferenceKind.WantedVideo,
+                EntityId = seeded.VideoId,
+                Desired = true,
+                Blocked = true,
+                RequestedAt = database.Time.GetUtcNow(),
+            });
+        }
+        if (intent == "ignored")
+        {
+            var site = new CatalogueSiteRow { PrdbId = Guid.NewGuid(), Title = "Ignored" };
+            var video = await context.CatalogueVideos.AsTracking().SingleAsync(token);
+            video.Site = site;
+            context.IgnoredSites.Add(new IgnoredSiteRow { SitePrdbId = site.PrdbId, Ignored = true });
+        }
+        await context.SaveChangesAsync(token);
+        var writes = await context.AccountPreferenceWrites.CountAsync(token);
+
+        await scope.ServiceProvider.GetRequiredService<DownloadRetryRoutine>().RunAsync(null, token);
+
+        Assert.Equal(submitted, sabnzbd.Modes.Count(mode => mode == "addfile"));
+        Assert.Equal(1 + submitted, await context.Downloads.CountAsync(token));
+        Assert.Equal(writes, await context.AccountPreferenceWrites.CountAsync(token));
+    }
+
+    [Theory]
+    [InlineData("Video 720p", "Video 720p")]
+    [InlineData("Video", "Video")]
+    [InlineData(null, null)]
+    public async Task A_retry_never_goes_above_the_preferred_quality(string? alternative, string? submitted)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var sabnzbd = new FollowingHandler();
+        await using var database = await FollowingDatabaseAsync(sabnzbd, new NzbHandler());
+        var seeded = await SeedAsync(database);
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        await UseCategoryAsync(context);
+        await context.Installation.ExecuteUpdateAsync(
+            update => update.SetProperty(row => row.PreferredDownloadQuality, PreferredDownloadQuality.P1080),
+            token);
+
+        // The larger Release leads the ranking, so only the ceiling keeps it out.
+        context.Releases.Add(Release(seeded, "Video 2160p", 9000, IdentificationConfidence.Exact));
+        if (alternative is not null)
+            context.Releases.Add(Release(seeded, alternative, 1000, IdentificationConfidence.Exact));
+        context.Downloads.Add(FailedDownload(database, seeded, "Video 1080p", minutes: 0));
+        await WantAsync(context, seeded.LocalVideoId);
+
+        var result = await scope.ServiceProvider.GetRequiredService<DownloadRetryRoutine>().RunAsync(null, token);
+
+        Assert.NotEqual(RunOutcome.Failed, result.Outcome);
+        Assert.Equal(
+            submitted,
+            await context.Downloads
+                .Where(row => row.State == DownloadState.Outstanding)
+                .Select(row => row.DerivedReleaseId)
+                .SingleOrDefaultAsync(token));
+        Assert.Equal(submitted is null ? 0 : 1, sabnzbd.Modes.Count(mode => mode == "addfile"));
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task The_latest_attempt_decides_who_retries_a_video_both_have_tried(bool personLast, int submitted)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var sabnzbd = new FollowingHandler();
+        await using var database = await FollowingDatabaseAsync(sabnzbd, new NzbHandler());
+        var seeded = await SeedAsync(database);
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        await UseCategoryAsync(context);
+        context.Releases.Add(Release(seeded, "third", 1000, IdentificationConfidence.Exact));
+        var first = FailedDownload(database, seeded, "first", minutes: 0);
+        first.OriginIsPerson = !personLast;
+        var second = FailedDownload(database, seeded, "second", minutes: 1);
+        second.OriginIsPerson = personLast;
+        context.Downloads.AddRange(first, second);
+        await WantAsync(context, seeded.LocalVideoId);
+
+        await scope.ServiceProvider.GetRequiredService<DownloadRetryRoutine>().RunAsync(null, token);
+
+        Assert.Equal(submitted, sabnzbd.Modes.Count(mode => mode == "addfile"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Videos_with_nothing_left_to_try_do_not_fill_the_retry_batch(bool unusable)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var sabnzbd = new FollowingHandler();
+        await using var database = await FollowingDatabaseAsync(sabnzbd, new NzbHandler());
+        var newest = await SeedAsync(database);
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        await UseCategoryAsync(context);
+        for (var number = 0; number < 100; number++)
+        {
+            var spent = await AnotherVideoAsync(database, context, newest.IndexerId);
+            context.Downloads.Add(FailedDownload(database, spent, $"spent-{number}", minutes: 0));
+            if (unusable)
+                context.Releases.Add(Release(spent, $"locked-{number}", 1000, IdentificationConfidence.Exact, password: "1"));
+            context.WantedVideos.Add(new WantedVideoRow { VideoId = spent.LocalVideoId });
+        }
+        context.Releases.Add(Release(newest, "next", 1000, IdentificationConfidence.Exact));
+        context.Downloads.Add(FailedDownload(database, newest, "first", minutes: 1));
+        await WantAsync(context, newest.LocalVideoId);
+
+        var result = await scope.ServiceProvider.GetRequiredService<DownloadRetryRoutine>().RunAsync(null, token);
+
+        Assert.Equal(1, result.ItemsHandled);
+        Assert.Equal(2, await context.Downloads.CountAsync(row => row.VideoId == newest.VideoId, token));
     }
 
     [Fact]
@@ -821,6 +1006,42 @@ public sealed class AcquisitionTests
         CreatedAt = database.Time.GetUtcNow(),
     };
 
+    private static DownloadRow FailedDownload(TestDatabase database, Seeded seeded, string identity, int minutes)
+    {
+        var row = Download(database, seeded.VideoId, seeded.IndexerId, identity, identity);
+        row.State = DownloadState.Failed;
+        row.Cause = DownloadCause.Failed;
+        row.CreatedAt = database.Time.GetUtcNow().AddMinutes(minutes - 60);
+        return row;
+    }
+
+    /// <summary>What a person's Download leaves behind, and what a retry acts on.</summary>
+    private static async Task WantAsync(FabDbContext context, long localVideoId)
+    {
+        context.WantedVideos.Add(new WantedVideoRow { VideoId = localVideoId });
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static Task UseCategoryAsync(FabDbContext context) =>
+        context.Installation.ExecuteUpdateAsync(
+            update => update.SetProperty(row => row.SabnzbdCategory, "xxx"),
+            TestContext.Current.CancellationToken);
+
+    private static async Task<Seeded> AnotherVideoAsync(TestDatabase database, FabDbContext context, Guid indexerId)
+    {
+        var video = new CatalogueVideoRow
+        {
+            PrdbId = Guid.NewGuid(),
+            Title = "Another Video",
+            NormalisedTitle = "another video",
+            CreatedAtUtc = database.Time.GetUtcNow(),
+            UpdatedAtUtc = database.Time.GetUtcNow(),
+        };
+        context.CatalogueVideos.Add(video);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return new(video.PrdbId, video.Id, indexerId);
+    }
+
     private sealed record Seeded(Guid VideoId, long LocalVideoId, Guid IndexerId);
 
     private static async Task<TestDatabase> FollowingDatabaseAsync(
@@ -912,12 +1133,15 @@ public sealed class AcquisitionTests
     private sealed class NzbHandler : HttpMessageHandler
     {
         public int Requests { get; private set; }
+        public string? DeadPath { get; init; }
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
             Requests++;
+            if (request.RequestUri!.AbsolutePath == DeadPath)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new ByteArrayContent([1, 2, 3]),

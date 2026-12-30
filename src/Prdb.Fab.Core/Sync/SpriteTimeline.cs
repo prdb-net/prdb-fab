@@ -189,9 +189,12 @@ public static class SpriteTimeline
 
         if (!int.TryParse(parts[^2], CultureInfo.InvariantCulture, out var minutes)
             || !double.TryParse(parts[^1], CultureInfo.InvariantCulture, out var seconds)
-            || hours < 0
+            // Bounded above as well: somebody else wrote this number, and one
+            // TimeSpan cannot hold throws rather than being refused.
+            || hours is < 0 or > 9999
             || minutes is < 0 or > 59
-            || seconds is < 0 or >= 60)
+            // Stated as what holds, because NaN answers no to every comparison.
+            || !(seconds >= 0 && seconds < 60))
         {
             return false;
         }

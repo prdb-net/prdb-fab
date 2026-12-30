@@ -7,7 +7,12 @@ using Prdb.Fab.Infrastructure.Persistence;
 namespace Prdb.Fab.Infrastructure.Filing;
 
 /// <summary>The Review Queue and the two universal exits from it.</summary>
-public sealed class ReviewQueue(FabDbContext context, PreviewHashEvidence evidence, TimeProvider time)
+public sealed class ReviewQueue(
+    FabDbContext context,
+    PreviewHashEvidence evidence,
+    VideoFileMover mover,
+    ContentMutationLock content,
+    TimeProvider time)
 {
     public const int APage = 50;
 
@@ -107,6 +112,7 @@ public sealed class ReviewQueue(FabDbContext context, PreviewHashEvidence eviden
         IReadOnlyCollection<Guid> ids,
         CancellationToken cancellationToken = default)
     {
+        using var lease = await EnterForReplacementsAsync(ids, cancellationToken);
         var preview = await PreviewAsync(ids, cancellationToken);
         if (preview.Outcome != ReviewSelectionOutcome.Ready)
         {
@@ -119,9 +125,15 @@ public sealed class ReviewQueue(FabDbContext context, PreviewHashEvidence eviden
             .Where(row => selected.Contains(row.Id) && row.Reason != null)
             .OrderBy(row => row.Id)
             .ToListAsync(cancellationToken);
-        if (rows.Count != selected.Length)
+        if (rows.Count != selected.Length
+            || (lease is null && rows.Any(row => row.State == ArrivingFileState.Filing)))
         {
             return Changed();
+        }
+
+        if (await ReplacementInPlaceAsync(selected, cancellationToken))
+        {
+            return Changed(FinishingReplacement);
         }
 
         foreach (var row in rows)
@@ -137,6 +149,9 @@ public sealed class ReviewQueue(FabDbContext context, PreviewHashEvidence eviden
 
         foreach (var row in rows)
         {
+            // Between two files is the only place to stop. Once one is gone its
+            // record has to follow, whether or not the browser is still there.
+            cancellationToken.ThrowIfCancellationRequested();
             File.Delete(row.SourcePath);
             var now = time.GetUtcNow();
             context.OperationLogEntries.Add(new OperationLogEntryRow
@@ -150,10 +165,10 @@ public sealed class ReviewQueue(FabDbContext context, PreviewHashEvidence eviden
                 Reason = $"Review Queue: {row.Reason}",
                 At = now,
             });
-            var collectionFile = await context.CollectionFiles.AsTracking().SingleOrDefaultAsync(file => file.Id == row.Id, cancellationToken);
+            var collectionFile = await context.CollectionFiles.AsTracking().SingleOrDefaultAsync(file => file.Id == row.Id, CancellationToken.None);
             if (collectionFile is not null) collectionFile.LeftAt = now;
             context.ArrivingFiles.Remove(row);
-            await context.SaveChangesAsync(cancellationToken);
+            await context.SaveChangesAsync(CancellationToken.None);
         }
 
         return new ReviewSelectionVerdict(
@@ -166,6 +181,7 @@ public sealed class ReviewQueue(FabDbContext context, PreviewHashEvidence eviden
         IReadOnlyCollection<Guid> ids,
         CancellationToken cancellationToken = default)
     {
+        using var lease = await EnterForReplacementsAsync(ids, cancellationToken);
         var preview = await PreviewAsync(ids, cancellationToken);
         if (preview.Outcome != ReviewSelectionOutcome.Ready)
         {
@@ -173,12 +189,19 @@ public sealed class ReviewQueue(FabDbContext context, PreviewHashEvidence eviden
         }
 
         var selected = preview.Files.Select(file => file.Id).ToArray();
+        if (await ReplacementInPlaceAsync(selected, cancellationToken))
+        {
+            return Changed(FinishingReplacement);
+        }
+
+        var held = lease is not null;
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         var removed = await context.ArrivingFiles
             .Where(row => selected.Contains(row.Id)
                 && row.Reason != null
                 && context.ArrivingFiles.Count(candidate =>
-                    selected.Contains(candidate.Id) && candidate.Reason != null) == selected.Length)
+                    selected.Contains(candidate.Id) && candidate.Reason != null
+                    && (held || candidate.State != ArrivingFileState.Filing)) == selected.Length)
             .ExecuteDeleteAsync(cancellationToken);
 
         if (removed == selected.Length)
@@ -193,6 +216,56 @@ public sealed class ReviewQueue(FabDbContext context, PreviewHashEvidence eviden
                 removed,
                 "The entries were dismissed. Their Video Files were left exactly where they were.")
             : Changed();
+    }
+
+    private const string FinishingReplacement =
+        "The confirmed replacement is already in the Library and is being finished; nothing was changed.";
+
+    /// <summary>
+    /// Waits for the File lane where a selected entry is a confirmed replacement.
+    /// </summary>
+    /// <remarks>
+    /// Its row is what Filing finishes and recovers the replacement from. Every
+    /// other entry is out of that lane's reach, so deciding about it does not
+    /// wait for a copy that can take an hour.
+    /// </remarks>
+    private async Task<IDisposable?> EnterForReplacementsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken) =>
+        await context.ArrivingFiles.AnyAsync(
+            row => ids.Contains(row.Id) && row.State == ArrivingFileState.Filing,
+            cancellationToken)
+            ? await content.EnterAsync(cancellationToken)
+            : null;
+
+    /// <summary>
+    /// Whether an interrupted replacement has already put its file in the
+    /// Library, so that only its row can still correct the record.
+    /// </summary>
+    private async Task<bool> ReplacementInPlaceAsync(
+        IReadOnlyCollection<Guid> selected,
+        CancellationToken cancellationToken)
+    {
+        var replacements = await context.ArrivingFiles
+            .AsNoTracking()
+            .Where(row => selected.Contains(row.Id)
+                && row.State == ArrivingFileState.Filing
+                && row.IntendedPath != null)
+            .ToListAsync(cancellationToken);
+        foreach (var row in replacements)
+        {
+            // Filing's own test for a replacement that only has to be finished.
+            if (File.Exists(row.IntendedPath)
+                && mover.Matches(row.IntendedPath!, row.SizeBytes, row.OsHash)
+                && (row.OsHash is not null
+                    || !File.Exists(row.SourcePath)
+                    || await mover.SameBytesAsync(row.SourcePath, row.IntendedPath!, cancellationToken)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private async Task<ReviewQueueEntry> EntryAsync(

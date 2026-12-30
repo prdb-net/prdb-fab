@@ -9,12 +9,11 @@ using Prdb.Fab.Core.Automation;
 
 namespace Prdb.Fab.Infrastructure.Acquisition;
 
-/// <summary>Follows SABnzbd jobs and advances failed Videos through their ranking.</summary>
+/// <summary>Follows SABnzbd jobs; <see cref="DownloadRetryRoutine"/> takes up what failed.</summary>
 public sealed class DownloadFollowingRoutine(
     FabDbContext context,
     SabnzbdGateway sabnzbd,
-    DownloadProgress progress,
-    PersonDownloads personDownloads) : IRoutine
+    DownloadProgress progress) : IRoutine
 {
     public const string RoutineName = "Download following";
     private const int BatchSize = 100;
@@ -137,35 +136,6 @@ public sealed class DownloadFollowingRoutine(
         }
 
         progress.Replace(percentages);
-
-        var retryBudget = await context.Installation
-            .Select(row => row.RetryBudget)
-            .SingleAsync(cancellationToken);
-        var retryVideos = await context.Downloads
-            .AsNoTracking()
-            .GroupBy(row => row.VideoId)
-            .Where(group => group.Count() < retryBudget
-                && group.All(row => row.State == DownloadState.Failed && row.OriginIsPerson))
-            .OrderBy(group => group.Min(row => row.CreatedAt))
-            .Select(group => group.Key)
-            .Take(BatchSize)
-            .ToListAsync(cancellationToken);
-
-        foreach (var videoId in retryVideos)
-        {
-            var verdict = await personDownloads.RetryNextAsync(videoId, cancellationToken);
-            if (verdict?.Outcome is DownloadOutcome.ConnectionProblem or DownloadOutcome.IndexerProblem)
-            {
-                return RunResult.Failed(verdict.Detail);
-            }
-
-            if (verdict?.Outcome is DownloadOutcome.Submitted
-                or DownloadOutcome.SubmissionUnknown
-                or DownloadOutcome.Rejected)
-            {
-                handled++;
-            }
-        }
 
         return handled == 0 ? RunResult.NothingToDo : RunResult.Handled(handled);
     }

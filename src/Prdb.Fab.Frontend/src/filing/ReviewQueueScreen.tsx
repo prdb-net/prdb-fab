@@ -118,7 +118,11 @@ export function ReviewQueueScreen() {
       setFeedback({ tone: answer.outcome === 'Deleted' ? 'notice' : 'error', text: answer.detail })
       await decided(answer.outcome === 'Deleted' ? ids : [])
     },
-    onError: failed,
+    onError: (error) => {
+      // The message is on the page, which the dialog covers.
+      setDeleteConfirmation(null)
+      failed(error)
+    },
   })
 
   const data = queue.data
@@ -341,7 +345,10 @@ function ReviewDetail({
       onFeedback({ tone: decided ? 'notice' : 'error', text: answer.detail })
       if (decided) await onChanged()
     },
-    onError: (error) => onFeedback({ tone: 'error', text: messageOf(error) }),
+    onError: (error) => {
+      setConfirmation(null)
+      onFeedback({ tone: 'error', text: messageOf(error) })
+    },
   })
   return <article className={`${styles.panel} ${styles.reviewDetail}`}>
     <header className={styles.reviewDetailHeader}>
@@ -624,7 +631,12 @@ function Picker({ idPrefix, candidates, disabled, onPick }: { idPrefix: string; 
       onKeyDown={(event) => {
         if (event.key === 'ArrowDown') { event.preventDefault(); moveActive(1) }
         else if (event.key === 'ArrowUp') { event.preventDefault(); moveActive(-1) }
-        else if (event.key === 'Enter' && activeIndex >= 0 && videos[activeIndex]) { event.preventDefault(); onPick(videos[activeIndex]) }
+        else if (event.key === 'Enter' && activeIndex >= 0 && videos[activeIndex]) {
+          event.preventDefault()
+          // The result buttons are disabled while a choice is being sent; Enter
+          // has to hold back by itself, or a second Video is assigned as well.
+          if (!disabled && !event.repeat) onPick(videos[activeIndex])
+        }
         else if (event.key === 'Escape') { setSearch(''); setQuery('') }
       }}
     />

@@ -22,7 +22,8 @@ export function SearchField({
   const [typed, setTyped] = useState(value)
   const latest = useRef(apply)
   useEffect(() => { latest.current = apply })
-  useEffect(() => setTyped(value), [value])
+  // A live search comes back trimmed. The space before the next word stays.
+  useEffect(() => setTyped((held) => held.trim() === value ? held : value), [value])
   useEffect(() => {
     if (!live || typed.trim() === value) return
     const timeout = window.setTimeout(() => latest.current(typed.trim()), 250)

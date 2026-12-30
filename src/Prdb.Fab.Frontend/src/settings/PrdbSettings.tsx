@@ -15,7 +15,10 @@ export function PrdbSettings() {
   const [editing, setEditing] = useState(false)
   const check = useMutation({
     mutationFn: () => savePrdbKey('', false),
-    onSuccess: () => queries.invalidateQueries({ queryKey: connectionsKey }),
+    onSuccess: () => {
+      void queries.invalidateQueries({ queryKey: ['status'] })
+      return queries.invalidateQueries({ queryKey: connectionsKey })
+    },
   })
   return <SettingsPage title="prdb" lede="Your connection to the Catalogue, Wanted list and artwork.">
     <Loaded query={connections} of="the prdb connection">{held => <>

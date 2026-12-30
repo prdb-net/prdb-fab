@@ -64,14 +64,18 @@ public sealed class ActorDetails(FabDbContext context, TimeProvider time)
 
         var active = documents.Where(document => !document.Deleted).ToList();
         var actorIds = active.Select(document => held[document.PrdbId].Id).ToList();
+        // Image and biography ids are unique across the whole table, so one prdb
+        // has moved here, as a merge does, is also taken from whoever held it.
+        var bioIds = active.SelectMany(document => document.Bios.Select(bio => bio.PrdbId)).ToList();
+        var imageIds = active.SelectMany(document => document.Images.Select(image => image.PrdbId)).ToList();
         var aliases = await context.CatalogueActorAliases.AsTracking()
             .Where(row => actorIds.Contains(row.ActorId)).ToListAsync(cancellationToken);
         var bios = await context.CatalogueActorBios.AsTracking()
-            .Where(row => actorIds.Contains(row.ActorId)).ToListAsync(cancellationToken);
+            .Where(row => actorIds.Contains(row.ActorId) || bioIds.Contains(row.PrdbId)).ToListAsync(cancellationToken);
         var links = await context.CatalogueActorLinks.AsTracking()
             .Where(row => actorIds.Contains(row.ActorId)).ToListAsync(cancellationToken);
         var images = await context.CatalogueActorImages.AsTracking()
-            .Where(row => actorIds.Contains(row.ActorId)).ToListAsync(cancellationToken);
+            .Where(row => actorIds.Contains(row.ActorId) || imageIds.Contains(row.PrdbId)).ToListAsync(cancellationToken);
 
         context.RemoveRange(aliases);
         context.RemoveRange(bios);

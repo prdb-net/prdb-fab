@@ -133,6 +133,42 @@ public sealed class AccountPreferenceRouteTests
     }
 
     [Fact]
+    public async Task A_refused_Wanted_intent_is_sent_again_when_it_is_staged_again()
+    {
+        var prdb = new PreferenceApi { PostStatus = HttpStatusCode.Conflict, Code = "wanted_video_limit_exceeded" };
+        await using var application = Application(prdb);
+        using var client = await application.SignedInClientAsync();
+        var ids = await SeedAsync(application);
+        await StageAndRunAsync(run: true);
+        prdb.PostStatus = HttpStatusCode.NoContent;
+        prdb.Code = null;
+
+        await StageAndRunAsync(run: false);
+        await using (var scope = application.Services.CreateAsyncScope())
+        {
+            var write = await scope.ServiceProvider.GetRequiredService<FabDbContext>()
+                .AccountPreferenceWrites.SingleAsync(TestContext.Current.CancellationToken);
+            Assert.False(write.Blocked);
+            Assert.Null(write.LastFailure);
+        }
+
+        await StageAndRunAsync(run: true);
+        await using var after = application.Services.CreateAsyncScope();
+        var context = after.ServiceProvider.GetRequiredService<FabDbContext>();
+        Assert.Equal(2, prdb.Writes.Count);
+        Assert.False(await context.AccountPreferenceWrites.AnyAsync(TestContext.Current.CancellationToken));
+        Assert.True(await context.WantedVideos.AnyAsync(TestContext.Current.CancellationToken));
+
+        async Task StageAndRunAsync(bool run)
+        {
+            await using var scope = application.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<AccountPreferences>().StageWantedAsync(
+                ids.Video, scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow(), TestContext.Current.CancellationToken);
+            if (run) await scope.ServiceProvider.GetRequiredService<AccountPreferenceRoutine>().RunAsync(null, TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
     public async Task A_rate_limited_pending_intent_remains_pending_and_keeps_the_deferred_outcome()
     {
         var prdb = new PreferenceApi { PostStatus = HttpStatusCode.TooManyRequests };

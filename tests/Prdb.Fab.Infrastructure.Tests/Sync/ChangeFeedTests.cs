@@ -189,6 +189,30 @@ public sealed class ChangeFeedTests
             TestContext.Current.CancellationToken)).ImageTypeLabel);
     }
 
+    [Fact]
+    public async Task An_actor_that_took_over_another_ones_images_and_bios_does_not_stall_the_feed()
+    {
+        var merged = Guid.Parse("44444444-4444-4444-8444-444444444444");
+        var prdb = new FakePrdbApi().Answers(Actors, FullActorPage())
+            .Answers(Actors, FullActorPage().Replace(JaneDoe.ToString(), merged.ToString(), StringComparison.Ordinal));
+        await using var database = await CreateAsync(prdb);
+
+        await RunAsync<ActorFeedRoutine>(database);
+        await RunAsync<ActorFeedRoutine>(database);
+
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        var owner = await context.CatalogueActors
+            .Where(row => row.PrdbId == merged)
+            .Select(row => row.Id)
+            .SingleAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(2, await context.CatalogueActors.CountAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(owner, (await context.CatalogueActorImages.SingleAsync(TestContext.Current.CancellationToken)).ActorId);
+        Assert.Equal(owner, (await context.CatalogueActorBios.SingleAsync(TestContext.Current.CancellationToken)).ActorId);
+        Assert.Equal(merged, (await scope.ServiceProvider.GetRequiredService<FeedCursors>()
+            .PositionAsync(Feed.Actors, TestContext.Current.CancellationToken))!.SinceId);
+    }
+
     /// <summary>
     /// The images feed is global and the catalogue is a fraction of it. Keeping
     /// a row for a video nobody here holds would make the image table a

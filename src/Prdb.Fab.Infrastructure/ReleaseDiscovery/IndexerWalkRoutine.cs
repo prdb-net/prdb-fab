@@ -29,6 +29,8 @@ public sealed class IndexerWalkRoutine(
     public async Task<RunResult> RunAsync(string? target, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(target, out var indexerId)) return RunResult.NothingToDo;
+        // Its row outlives being switched off, so a due turn has to look.
+        if (!await context.Indexers.AnyAsync(row => row.Id == indexerId && row.Enabled, cancellationToken)) return RunResult.NothingToDo;
         var state = await context.IndexerWalkStates.AsTracking().SingleOrDefaultAsync(row => row.IndexerId == indexerId, cancellationToken);
         if (state is null || DiscoveryState.DeserialiseNames(state.MissingCategoryNames).Count > 0) return RunResult.NothingToDo;
 
@@ -49,10 +51,18 @@ public sealed class IndexerWalkRoutine(
                 purpose: IndexerQueryPurpose.Walk,
                 query: null,
                 cancellationToken: cancellationToken);
-            if (searched.DeferredFor is { } wait) return RunResult.Deferred(wait);
+            if (searched.DeferredFor is { } wait)
+            {
+                if (page > 0) await OpenMissedAsync();
+                return RunResult.Deferred(wait);
+            }
             var read = searched.Read!;
             pagesRead++;
-            if (read.Refusal is not null) return RunResult.Failed("The indexer refused a release search.", read.RetryAfter);
+            if (read.Refusal is not null)
+            {
+                if (page > 0) await OpenMissedAsync();
+                return RunResult.Failed("The indexer refused a release search.", read.RetryAfter);
+            }
 
             var known = await context.Releases.AnyAsync(
                 row => row.IndexerId == indexerId && read.Releases.Select(item => item.DerivedReleaseId).Contains(row.DerivedReleaseId),
@@ -81,15 +91,22 @@ public sealed class IndexerWalkRoutine(
             if (stopped) break;
         }
 
-        if (!stopped && state.RecentWindowCompletedAt is not null && oldDate is not null && oldest is not null)
-        {
-            await discovery.OpenCatchUpAsync(indexerId, oldDate.Value, time.GetUtcNow(), "missed paging window", cancellationToken);
-        }
+        if (!stopped && oldest is not null) await OpenMissedAsync();
 
         state.HeadPagesPerPoll = Math.Max(1, pagesRead);
         state.HeadLastSucceededAt = time.GetUtcNow();
         await context.SaveChangesAsync(cancellationToken);
         logger.LogInformation("The indexer walk saw {Seen} result(s) and added {Added} release(s).", seen, added);
         return RunResult.Discovered(seen, added);
+
+        // Once a page is committed, the next walk stops at it. Whatever lies
+        // between there and the old watermark is then only reached by this.
+        async Task OpenMissedAsync()
+        {
+            if (state.RecentWindowCompletedAt is not null && oldDate is not null)
+            {
+                await discovery.OpenCatchUpAsync(indexerId, oldDate.Value, time.GetUtcNow(), "missed paging window", cancellationToken);
+            }
+        }
     }
 }

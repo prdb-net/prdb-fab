@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
+using Prdb.Fab.Core.Catalogue;
 using Prdb.Fab.Core.Sync;
 using Prdb.Fab.Infrastructure.Connections;
 using Prdb.Fab.Infrastructure.Persistence;
@@ -396,6 +397,54 @@ public sealed class PreviewAssetTests
         Assert.Null((await ServeAsync(database, version, vtt: true)).Served);
     }
 
+    /// <summary>
+    /// A connection lost, or gone silent, after the headers is an answer for
+    /// not now rather than an exception or a page that never comes back.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_sheet_that_breaks_off_is_not_served_now(bool silently)
+    {
+        var cdn = new FakeCdn().BreaksOff(SpriteUrl, silently).ServesText(VttUrl, Vtt);
+
+        await using var database = await CreateAsync(cdn, TimeSpan.FromMilliseconds(250));
+        var version = PreviewAssetCache.VersionOf(await GiveAsync(database));
+
+        var answer = await ServeAsync(database, version, vtt: false)
+            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.Equal(PreviewAssetAnswer.NotNow, answer);
+        Assert.Null(await CachedVersionAsync(database));
+    }
+
+    /// <summary>
+    /// What a killed container left half-written is taken once it is old enough
+    /// to have no writer, and one a page request may be writing is not.
+    /// </summary>
+    [Fact]
+    public async Task An_abandoned_half_written_file_is_swept_and_a_fresh_one_is_not()
+    {
+        await using var database = await CreateAsync(new FakeCdn());
+
+        var directory = Path.Combine(database.Location.DataDirectory, PreviewAssetFile.Directory, "ab");
+        var abandoned = Path.Combine(directory, "abandoned.part");
+        var fresh = Path.Combine(directory, "fresh.part");
+
+        Directory.CreateDirectory(directory);
+
+        foreach (var (path, age) in new[] { (abandoned, 120), (fresh, 1) })
+        {
+            await File.WriteAllBytesAsync(path, [1, 2, 3], TestContext.Current.CancellationToken);
+            File.SetLastWriteTimeUtc(path, database.Time.GetUtcNow().UtcDateTime.AddMinutes(-age));
+        }
+
+        await SweepAsync(database);
+
+        Assert.False(File.Exists(abandoned));
+        Assert.True(File.Exists(fresh));
+    }
+
     private static async Task<PreviewAssetAnswer> ServeAsync(
         TestDatabase database,
         string version,
@@ -482,12 +531,13 @@ public sealed class PreviewAssetTests
     private static PreviewAssetStore Store(TestDatabase database) =>
         database.Services.CreateScope().ServiceProvider.GetRequiredService<PreviewAssetStore>();
 
-    private static Task<TestDatabase> CreateAsync(FakeCdn cdn) =>
+    private static Task<TestDatabase> CreateAsync(FakeCdn cdn, TimeSpan? timeout = null) =>
         TestDatabase.CreateAsync(also: services =>
         {
             services.AddFabSync();
 
             services.AddHttpClient(FabTransports.Artwork)
-                .ConfigurePrimaryHttpMessageHandler(() => cdn);
+                .ConfigurePrimaryHttpMessageHandler(() => cdn)
+                .ConfigureHttpClient(client => client.Timeout = timeout ?? client.Timeout);
         });
 }

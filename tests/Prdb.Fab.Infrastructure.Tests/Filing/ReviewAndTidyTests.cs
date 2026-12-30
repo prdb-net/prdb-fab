@@ -239,6 +239,14 @@ public sealed class ReviewAndTidyTests
         Assert.Equal(new[] { good.Id, copy.Id }.Order(), filing.Select(row => row.Id).Order());
         Assert.All(filing, row => Assert.Equal(ArrivingFileState.AwaitingFiling, row.State));
         Assert.Equal(4, await after.ArrivingFiles.CountAsync(row => row.Reason == ArrivingFileReason.Unidentified, token));
+
+        // A gate that would not have admitted prdb's answer has no say about a
+        // file a person has decided.
+        await check.ServiceProvider.GetRequiredService<IdentificationSettings>()
+            .SaveAsync(Prdb.Fab.Core.Automation.BeforeDownloadGateChoice.ExactOnly, AfterDownloadGateChoice.ExactOnly, token);
+        await using var gated = database.Scope();
+        Assert.Equal(2, await gated.ServiceProvider.GetRequiredService<FabDbContext>().ArrivingFiles
+            .CountAsync(row => row.Reason == null && row.State == ArrivingFileState.AwaitingFiling, token));
     }
 
     [Fact]
@@ -559,6 +567,20 @@ public sealed class ReviewAndTidyTests
                 });
                 await context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
+                var displaced = await context.VideoFiles.SingleAsync(TestContext.Current.CancellationToken);
+                context.LibraryVerifications.Add(new LibraryVerificationRow
+                {
+                    VideoFileId = displaced.Id,
+                    Outcome = LibraryVerification.Mismatched,
+                });
+                context.IdentificationFlags.Add(new IdentificationFlagRow
+                {
+                    VideoFileId = displaced.Id,
+                    VideoId = video,
+                    Reason = "About the displaced file",
+                });
+                await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
                 var queued = await scope.ServiceProvider.GetRequiredService<ReviewDecisions>()
                     .ReplaceAsync(arrival.Id, TestContext.Current.CancellationToken);
                 Assert.Equal(ReviewDecisionOutcome.QueuedForReplacement, queued.Outcome);
@@ -578,11 +600,234 @@ public sealed class ReviewAndTidyTests
             var checkedContext = check.ServiceProvider.GetRequiredService<FabDbContext>();
             Assert.Empty(await checkedContext.ArrivingFiles.ToListAsync(TestContext.Current.CancellationToken));
             Assert.Equal("Replaced", (await checkedContext.OperationLogEntries.SingleAsync(TestContext.Current.CancellationToken)).Act);
+            Assert.Empty(await checkedContext.LibraryVerifications.ToListAsync(TestContext.Current.CancellationToken));
+            Assert.Empty(await checkedContext.IdentificationFlags.ToListAsync(TestContext.Current.CancellationToken));
         }
         finally
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_interrupted_replacement_is_finished_rather_than_deleted_or_dismissed(bool delete)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = TemporaryDirectory();
+        try
+        {
+            await using var database = await TestDatabase.CreateAsync();
+            var (id, filedPath, sourcePath) = await QueueReplacementAsync(database, root);
+            // The process stopped after the new file was moved into place.
+            File.Copy(sourcePath, filedPath, overwrite: true);
+
+            await using (var scope = database.Scope())
+            {
+                var queue = scope.ServiceProvider.GetRequiredService<ReviewQueue>();
+                var verdict = delete ? await queue.DeleteAsync([id], token) : await queue.DismissAsync([id], token);
+                Assert.Equal(ReviewSelectionOutcome.SelectionChanged, verdict.Outcome);
+                Assert.True(File.Exists(sourcePath));
+                Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<FabDbContext>().ArrivingFiles.CountAsync(token));
+            }
+
+            await using (var scope = database.Scope())
+                await scope.ServiceProvider.GetRequiredService<FilingRoutine>().RunAsync(null, token);
+
+            await using var check = database.Scope();
+            var context = check.ServiceProvider.GetRequiredService<FabDbContext>();
+            Assert.Equal(6, (await context.VideoFiles.SingleAsync(token)).SizeBytes);
+            Assert.Equal("Replaced", (await context.OperationLogEntries.SingleAsync(token)).Act);
+            Assert.False(File.Exists(sourcePath));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_replacement_that_has_not_started_can_still_be_dismissed()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = TemporaryDirectory();
+        try
+        {
+            await using var database = await TestDatabase.CreateAsync();
+            var (id, filedPath, sourcePath) = await QueueReplacementAsync(database, root);
+            await using var scope = database.Scope();
+            var verdict = await scope.ServiceProvider.GetRequiredService<ReviewQueue>().DismissAsync([id], token);
+            Assert.Equal(ReviewSelectionOutcome.Dismissed, verdict.Outcome);
+            Assert.True(File.Exists(sourcePath));
+            Assert.Equal(4, new FileInfo(filedPath).Length);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_replacement_whose_filed_copy_left_the_Library_returns_to_ordinary_filing(bool alreadyPlaced)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = TemporaryDirectory();
+        try
+        {
+            await using var database = await TestDatabase.CreateAsync();
+            var (id, filedPath, sourcePath) = await QueueReplacementAsync(database, root);
+            await using (var scope = database.Scope())
+            {
+                var file = await scope.ServiceProvider.GetRequiredService<FabDbContext>().VideoFiles.SingleAsync(token);
+                var deleted = await scope.ServiceProvider.GetRequiredService<LibraryEntryDeletion>()
+                    .DeleteAsync(file.LibraryEntryVideoId, [file.Id], token);
+                Assert.Equal(LibraryEntryDeleteOutcome.Deleted, deleted!.Outcome);
+            }
+
+            if (alreadyPlaced)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(filedPath)!);
+                File.Copy(sourcePath, filedPath);
+            }
+
+            await using (var scope = database.Scope())
+                await scope.ServiceProvider.GetRequiredService<FilingRoutine>().RunAsync(null, token);
+
+            Assert.True(File.Exists(sourcePath));
+            await using var check = database.Scope();
+            var arrival = await check.ServiceProvider.GetRequiredService<FabDbContext>().ArrivingFiles
+                .SingleAsync(row => row.Id == id, token);
+            Assert.Null(arrival.Reason);
+            Assert.Equal(alreadyPlaced ? ArrivingFileState.Filing : ArrivingFileState.AwaitingFiling, arrival.State);
+            Assert.Equal(alreadyPlaced ? filedPath : null, arrival.IntendedPath);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task File_as_only_copy_keeps_a_Library_record_whose_directory_is_back(bool present)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = TemporaryDirectory();
+        try
+        {
+            await using var database = await TestDatabase.CreateAsync();
+            var download = Guid.NewGuid();
+            var video = Guid.NewGuid();
+            var arrival = Arrival(Guid.NewGuid(), download, Path.Combine(root, "new.mkv"), 4);
+            arrival.Reason = ArrivingFileReason.EntryMissing;
+            arrival.State = ArrivingFileState.AwaitingFiling;
+            arrival.VideoId = video;
+            arrival.QualityLabel = "720p";
+            await SeedDownloadAndArrivalsAsync(database, download, arrival);
+            var entryDirectory = Path.Combine(root, "Entry");
+            if (present) Directory.CreateDirectory(entryDirectory);
+            await using var scope = database.Scope();
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            context.LibraryEntries.Add(new LibraryEntryRow { VideoId = video, EntryDirectory = entryDirectory });
+            context.VideoFiles.Add(new VideoFileRow
+            {
+                Id = Guid.NewGuid(),
+                LibraryEntryVideoId = video,
+                FiledPath = Path.Combine(entryDirectory, "Entry.mkv"),
+                QualityLabel = "1080p",
+                SizeBytes = 4,
+            });
+            await context.SaveChangesAsync(token);
+
+            var verdict = await scope.ServiceProvider.GetRequiredService<ReviewDecisions>()
+                .FileAsOnlyCopyAsync(arrival.Id, token);
+
+            Assert.Equal(ReviewDecisionOutcome.QueuedForFiling, verdict.Outcome);
+            Assert.Equal(present ? 1 : 0, await context.LibraryEntries.CountAsync(token));
+            Assert.Equal(present ? 1 : 0, await context.VideoFiles.CountAsync(token));
+            var queued = await context.ArrivingFiles.AsNoTracking().SingleAsync(token);
+            Assert.Null(queued.Reason);
+            Assert.Equal(ArrivingFileState.AwaitingFiling, queued.State);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_review_delete_whose_request_is_aborted_still_records_the_file_that_is_gone()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = TemporaryDirectory();
+        try
+        {
+            var path = Path.Combine(root, "gone.mkv");
+            await File.WriteAllBytesAsync(path, new byte[17], token);
+            await using var database = await TestDatabase.CreateAsync();
+            var download = Guid.NewGuid();
+            var arrival = Arrival(Guid.NewGuid(), download, path, 17);
+            await SeedDownloadAndArrivalsAsync(database, download, arrival);
+            using var request = new CancellationTokenSource();
+            await using (var scope = database.Scope())
+            {
+                var queue = ActivatorUtilities.CreateInstance<ReviewQueue>(
+                    scope.ServiceProvider,
+                    new LibraryEntryDeletionTests.AbortingTime(request));
+                Assert.Equal(ReviewSelectionOutcome.Deleted, (await queue.DeleteAsync([arrival.Id], request.Token)).Outcome);
+            }
+
+            Assert.False(File.Exists(path));
+            await using var check = database.Scope();
+            var context = check.ServiceProvider.GetRequiredService<FabDbContext>();
+            Assert.Empty(await context.ArrivingFiles.ToListAsync(token));
+            Assert.Equal("Deleted", (await context.OperationLogEntries.SingleAsync(token)).Act);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>A Duplicate a person chose to replace the filed copy with, waiting for the File lane.</summary>
+    private static async Task<(Guid Id, string FiledPath, string SourcePath)> QueueReplacementAsync(
+        TestDatabase database,
+        string root)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var entryDirectory = Path.Combine(root, "Entry");
+        Directory.CreateDirectory(entryDirectory);
+        var filedPath = Path.Combine(entryDirectory, "Entry.mkv");
+        var sourcePath = Path.Combine(root, "replacement.mkv");
+        await File.WriteAllBytesAsync(filedPath, [1, 1, 1, 1], token);
+        await File.WriteAllBytesAsync(sourcePath, [2, 2, 2, 2, 2, 2], token);
+        var download = Guid.NewGuid();
+        var video = Guid.NewGuid();
+        var arrival = Arrival(Guid.NewGuid(), download, sourcePath, 6);
+        arrival.Reason = ArrivingFileReason.Duplicate;
+        arrival.VideoId = video;
+        arrival.QualityLabel = "1080p";
+        await SeedDownloadAndArrivalsAsync(database, download, arrival);
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        context.LibraryEntries.Add(new LibraryEntryRow { VideoId = video, EntryDirectory = entryDirectory });
+        context.VideoFiles.Add(new VideoFileRow
+        {
+            Id = Guid.NewGuid(),
+            LibraryEntryVideoId = video,
+            FiledPath = filedPath,
+            QualityLabel = "1080p",
+            SizeBytes = 4,
+        });
+        await context.SaveChangesAsync(token);
+        Assert.Equal(
+            ReviewDecisionOutcome.QueuedForReplacement,
+            (await scope.ServiceProvider.GetRequiredService<ReviewDecisions>().ReplaceAsync(arrival.Id, token)).Outcome);
+        return (arrival.Id, filedPath, sourcePath);
     }
 
     private static ArrivingFileRow Arrival(Guid id, Guid download, string path, long size) => new()

@@ -140,6 +140,51 @@ public sealed class AutomationTests
     }
 
     [Fact]
+    public async Task One_nzb_that_cannot_be_fetched_does_not_hold_up_the_other_Videos()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var sabnzbd = new SabnzbdHandler();
+        var indexer = new NzbHandler { DeadPath = "/nzb" };
+        await using var database = await TestDatabase.CreateAsync(also: services =>
+        {
+            services.AddHttpClient(FabTransports.Sabnzbd).ConfigurePrimaryHttpMessageHandler(() => sabnzbd);
+            services.AddHttpClient(FabTransports.Indexers).ConfigurePrimaryHttpMessageHandler(() => indexer);
+        });
+        var seeded = await SeedAsync(database, pending: true);
+        await using (var scope = database.Scope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            await context.Installation.ExecuteUpdateAsync(update => update
+                .SetProperty(row => row.SabnzbdUrl, "http://sabnzbd.invalid")
+                .SetProperty(row => row.SabnzbdApiKey, "fixture")
+                .SetProperty(row => row.SabnzbdCategory, "xxx"), token);
+            // The dead one is read first: it is the newer Video.
+            await context.CatalogueVideos.ExecuteUpdateAsync(update => update
+                .SetProperty(row => row.ReleaseDate, DateOnly.FromDateTime(database.Time.GetUtcNow().Date)), token);
+            await AddRecentAsync(context, seeded.IndexerId, database.Time.GetUtcNow(), database.Time.GetUtcNow(), 5);
+            await context.SaveChangesAsync(token);
+            Assert.True((await scope.ServiceProvider.GetRequiredService<AutomationRuleSettings>()
+                .SaveRuleAsync(null, "Any size", true, null, null, [seeded.IndexerId], token)).Saved);
+        }
+
+        await using (var scope = database.Scope())
+        {
+            var result = await scope.ServiceProvider.GetRequiredService<AutomaticDecisionRoutine>().RunAsync(null, token);
+            Assert.Equal(RunOutcome.Succeeded, result.Outcome);
+            Assert.Equal(1, result.ItemsHandled);
+            Assert.Equal(TimeSpan.FromMinutes(1), result.DueIn);
+        }
+
+        await using var read = database.Scope();
+        var stored = read.ServiceProvider.GetRequiredService<FabDbContext>();
+        Assert.Equal("release-5", (await stored.Downloads.SingleAsync(token)).DerivedReleaseId);
+        var dead = await stored.Releases.SingleAsync(row => row.VideoId == seeded.LocalVideoId, token);
+        Assert.True(dead.AutomationPending);
+        Assert.NotNull(dead.AutomationDecisionAt);
+        Assert.Equal(2, indexer.Requests);
+    }
+
+    [Fact]
     public async Task The_cap_waits_and_rule_changes_requeue_the_same_durable_work_set()
     {
         await using var database = await TestDatabase.CreateAsync();
@@ -517,12 +562,15 @@ public sealed class AutomationTests
     private sealed class NzbHandler : HttpMessageHandler
     {
         public int Requests { get; private set; }
+        public string? DeadPath { get; init; }
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
             Requests++;
+            if (request.RequestUri!.AbsolutePath == DeadPath)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new ByteArrayContent([1, 2, 3]),

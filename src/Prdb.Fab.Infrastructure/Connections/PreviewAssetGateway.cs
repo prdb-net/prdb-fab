@@ -93,7 +93,7 @@ public sealed class PreviewAssetGateway(IHttpClientFactory clients, ILogger<Prev
                 return PreviewFetch.Refused($"The {what} is larger than the cache accepts.");
             }
 
-            var bytes = await BoundedBody.ReadAsync(answer, ceiling, cancellationToken);
+            var bytes = await BoundedBody.ReadAsync(answer, ceiling, client.Timeout, cancellationToken);
 
             if (bytes is null)
             {
@@ -119,13 +119,16 @@ public sealed class PreviewAssetGateway(IHttpClientFactory clients, ILogger<Prev
 
             return PreviewFetch.Arrived(bytes);
         }
-        catch (HttpRequestException failed)
+        catch (Exception failed) when (failed is HttpRequestException or IOException)
         {
+            // IOException as well, because the body is read here rather than by
+            // the client, and a connection lost halfway through it is not
+            // wrapped on the way.
             logger.LogDebug(failed, "Fetching a user preview from {Host} failed.", address.Host);
 
             return PreviewFetch.Refused("The asset could not be reached.");
         }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogDebug("Fetching a user preview from {Host} timed out.", address.Host);
 
@@ -176,14 +179,22 @@ public sealed record PreviewFetch(byte[]? Bytes, string? Reason)
 /// where it is offered, and a server that sends no length or lies about it is
 /// stopped here instead. Shared by the two gateways because it is the same
 /// sentence twice otherwise, and the ceiling is the only thing that differs.
+/// <para>
+/// The client's own timeout ends with the headers when the body is read here,
+/// so it is applied again to every read: a server that goes silent halfway is
+/// given up on, and a large sheet that keeps arriving is not.
+/// </para>
 /// </remarks>
 internal static class BoundedBody
 {
     public static async Task<byte[]?> ReadAsync(
         HttpResponseMessage answer,
         long ceiling,
+        TimeSpan silence,
         CancellationToken cancellationToken)
     {
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
         await using var body = await answer.Content.ReadAsStreamAsync(cancellationToken);
 
         using var kept = new MemoryStream();
@@ -192,7 +203,9 @@ internal static class BoundedBody
 
         while (true)
         {
-            var read = await body.ReadAsync(buffer, cancellationToken);
+            idle.CancelAfter(silence);
+
+            var read = await body.ReadAsync(buffer, idle.Token);
 
             if (read == 0)
             {

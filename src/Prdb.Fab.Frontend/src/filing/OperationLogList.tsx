@@ -178,7 +178,8 @@ function operationSubject(entry: Operation): string {
 }
 
 function operationDescription(entry: Operation, leftoverCount: number): string {
-  if (entry.act === 'Deleted') return 'Deleted from the Review Queue'
+  // Two acts delete, and the reason is what tells them apart.
+  if (entry.act === 'Deleted') return entry.reason.startsWith('Review Queue') ? 'Deleted from the Review Queue' : 'Deleted from the Library'
   if (entry.act === 'Replaced') return 'Replaced the held Video File'
   if (entry.act === 'Relabelled') return 'Added its Quality label'
   if (entry.act === 'Tidied') return `${leftoverCount} leftover ${leftoverCount === 1 ? 'file' : 'files'} removed`

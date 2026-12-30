@@ -31,6 +31,8 @@ public sealed class IndexerCatchUpRoutine(
     public async Task<RunResult> RunAsync(string? target, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(target, out var indexerId)) return RunResult.NothingToDo;
+        // Its row outlives being switched off, so a due turn has to look.
+        if (!await context.Indexers.AnyAsync(row => row.Id == indexerId && row.Enabled, cancellationToken)) return RunResult.NothingToDo;
         var state = await context.IndexerWalkStates.AsTracking().SingleOrDefaultAsync(row => row.IndexerId == indexerId, cancellationToken);
         if (state?.CatchUpFrom is null) return RunResult.NothingToDo;
         if (DiscoveryState.DeserialiseNames(state.MissingCategoryNames).Count > 0) return RunResult.NothingToDo;

@@ -67,14 +67,23 @@ public sealed class VideoFeed(FabDbContext context, PrdbGateway prdb, CatalogueR
         {
             var found = await Prdb.AskAsync(apiKey, Work, (client, ct) => client.Videos.Batch.PostAsync(
                 new GetVideosByIdsRequest { Ids = [.. batch.Select(id => (Guid?)id)] }, cancellationToken: ct), cancellationToken);
-            survivors.AddRange(found ?? []);
+            survivors.AddRange(found
+                ?? throw new InvalidOperationException("prdb returned no merge survivor batch; the change page remains due."));
         }
-        if (terminalTargets.Except(survivors.Select(v => v.Id).OfType<Guid>()).Any())
-            throw new InvalidOperationException("prdb omitted a merge survivor; the change page remains due.");
+        // A survivor can itself be gone by now, with its own tombstone further
+        // along. Refusing the page would keep the feed from ever reaching it.
+        var gone = terminalTargets.Except(survivors.Select(v => v.Id).OfType<Guid>()).ToArray();
         await using var applying = await Context.Database.BeginTransactionAsync(cancellationToken);
         foreach (var tombstone in survivorIds.Where(v => v.Id is { } id && known.Contains(id)))
             await Catalogue.VideoAsync(tombstone.Id!.Value, null, null, cancellationToken);
         foreach (var survivor in survivors) await details.WriteAsync(survivor, cancellationToken);
+        foreach (var id in gone)
+        {
+            // Held as an unavailable row, so that its own tombstone is a known
+            // one when it arrives and a further merge is still followed.
+            await Catalogue.VideoAsync(id, null, null, cancellationToken);
+            await availability.UnavailableAsync(id, null, null, null, cancellationToken);
+        }
         var applied = 0;
         if (pageSize != 1 || from != FeedPosition.TheBeginning)
         {
@@ -82,6 +91,7 @@ public sealed class VideoFeed(FabDbContext context, PrdbGateway prdb, CatalogueR
             var relevant = await pins.Pinned(Context.CatalogueVideos).Where(v => ids.Contains(v.PrdbId)).Select(v => v.PrdbId).ToHashSetAsync(cancellationToken);
             var recent = RecentWindow.BeginsAt(time.GetUtcNow());
             relevant.UnionWith(await Context.CatalogueVideos.Where(v => ids.Contains(v.PrdbId) && v.CreatedAtUtc >= recent).Select(v => v.PrdbId).ToListAsync(cancellationToken));
+            var discarded = new List<Guid>();
             foreach (var item in page.Items ?? [])
             {
                 if (item.Video is not { Id: { } id, UpdatedAtUtc: { } stamp } video) continue;
@@ -93,14 +103,22 @@ public sealed class VideoFeed(FabDbContext context, PrdbGateway prdb, CatalogueR
                     applied++;
                     continue;
                 }
-                if (!relevant.Contains(id) && video.CreatedAtUtc < recent) continue;
-                if (!relevant.Contains(id) && video.CreatedAtUtc is null) continue;
+                if (!relevant.Contains(id) && (video.CreatedAtUtc is null || video.CreatedAtUtc < recent))
+                {
+                    discarded.Add(id);
+                    continue;
+                }
                 var previousImage = await entryFiles.ChosenImageIdAsync(id, cancellationToken);
                 await details.WriteAsync(Detail(video), cancellationToken);
                 var currentImage = await entryFiles.ChosenImageIdAsync(id, cancellationToken);
                 await entryFiles.RefreshAsync(id, previousImage != currentImage, cancellationToken);
                 applied++;
             }
+            // A held row whose change was not taken is no longer covered by the
+            // feed. It stays unread until something pins it, and is due then.
+            if (discarded.Count > 0)
+                await Context.CatalogueVideos.Where(v => discarded.Contains(v.PrdbId))
+                    .ExecuteUpdateAsync(u => u.SetProperty(v => v.ChangesBaselineAt, (DateTimeOffset?)null), cancellationToken);
         }
         if (checkpoint)
         {

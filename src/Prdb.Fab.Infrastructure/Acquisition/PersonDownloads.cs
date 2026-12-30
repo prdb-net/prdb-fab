@@ -27,13 +27,18 @@ public sealed class PersonDownloads(
     /// category validation, budget accounting, and uncertain answers have one
     /// implementation.
     /// </summary>
+    /// <remarks>
+    /// ADR 0052's Quality ceiling holds here too: a retry nobody is watching
+    /// must not take the Release a Catalogue card would have refused. Only a
+    /// person choosing an exact Release goes above it.
+    /// </remarks>
     public async Task<DownloadVerdict?> RetryNextAsync(
         Guid videoId,
         CancellationToken cancellationToken = default)
     {
         var ranking = await rankings.ForVideoAsync(videoId, observeDecision: false, cancellationToken);
         if (ranking is null || ranking.DownloadsSpent >= ranking.RetryBudget) return null;
-        if (ranking.Ranked.FirstOrDefault() is not { } next) return DownloadVerdict.Planning(
+        if (await PreferredAsync(ranking, cancellationToken) is not { } next) return DownloadVerdict.Planning(
             Guid.CreateVersion7(time.GetUtcNow()),
             DownloadPlanOutcome.NoReleasesLeft,
             DetailOf(DownloadPlanOutcome.NoReleasesLeft));
@@ -84,10 +89,7 @@ public sealed class PersonDownloads(
 
         var ranking = await rankings.ForVideoAsync(videoId, observeDecision: false, cancellationToken);
         if (ranking is null) return null;
-        var preferred = await context.Installation
-            .Select(row => row.PreferredDownloadQuality)
-            .SingleAsync(cancellationToken);
-        if (PreferredReleaseSelection.Best(ranking.Ranked, preferred, release => release.Title) is not { } best)
+        if (await PreferredAsync(ranking, cancellationToken) is not { } best)
         {
             await PersistWantedIntentAsync(videoId, cancellationToken);
             var outcome = ranking.DownloadsSpent >= ranking.RetryBudget
@@ -105,6 +107,16 @@ public sealed class PersonDownloads(
             best.Id,
             Request.Card,
             cancellationToken);
+    }
+
+    private async Task<ReleaseChoice?> PreferredAsync(
+        VideoReleaseRanking ranking,
+        CancellationToken cancellationToken)
+    {
+        var preferred = await context.Installation
+            .Select(row => row.PreferredDownloadQuality)
+            .SingleAsync(cancellationToken);
+        return PreferredReleaseSelection.Best(ranking.Ranked, preferred, release => release.Title);
     }
 
     /// <summary>
@@ -132,7 +144,8 @@ public sealed class PersonDownloads(
             .AsNoTracking()
             .SingleOrDefaultAsync(row => row.Id == downloadId, cancellationToken);
         if (download is null) return null;
-        if (download.SubmissionState != DownloadSubmissionState.Pending) return VerdictOf(download);
+        if (download.SubmissionState != DownloadSubmissionState.Pending
+            || download.State != DownloadState.Outstanding) return VerdictOf(download);
 
         var installation = await context.Installation.AsNoTracking().SingleAsync(cancellationToken);
         if (installation.SabnzbdUrl is null
@@ -174,14 +187,14 @@ public sealed class PersonDownloads(
         var authorityAtSubmission = PendingAuthority(download, storedRelease.Id);
         var claimed = await context.Downloads
             .Where(row => row.Id == downloadId && row.SubmissionState == DownloadSubmissionState.Pending
-                && authorityAtSubmission.Any())
+                && row.State == DownloadState.Outstanding && authorityAtSubmission.Any())
             .ExecuteUpdateAsync(
                 update => update.SetProperty(row => row.SubmissionState, DownloadSubmissionState.Submitting),
                 cancellationToken);
         if (claimed == 0)
         {
             var current = (await ExistingAsync(downloadId, cancellationToken))!;
-            return current.SubmissionState == DownloadSubmissionState.Pending
+            return current.SubmissionState == DownloadSubmissionState.Pending && current.State == DownloadState.Outstanding
                 ? DownloadVerdict.Planning(downloadId, DownloadPlanOutcome.ReleaseNotEligible,
                     "Identification changed or became stale before submission; the reservation is waiting.")
                 : VerdictOf(current);
@@ -261,6 +274,9 @@ public sealed class PersonDownloads(
         CancellationToken cancellationToken)
     {
         var automatic = request == Request.Automatic;
+        // A retry acts on intent that already stands. Staging it again would
+        // undo a removal made while the retry was reading.
+        var stagesWanted = request is Request.Card or Request.ExactRelease;
         if (await ExistingAsync(downloadId, cancellationToken) is { } existing)
         {
             return VerdictOf(existing);
@@ -270,7 +286,7 @@ public sealed class PersonDownloads(
         if (known && !await ReleaseIdentificationWork.WithCurrentAuthority(context, time.GetUtcNow())
                 .AnyAsync(r => r.Id == releaseId && r.IdentificationState == IdentificationState.Matched, cancellationToken))
         {
-            if (!automatic) await PersistWantedIntentAsync(videoId, cancellationToken);
+            if (stagesWanted) await PersistWantedIntentAsync(videoId, cancellationToken);
             return DownloadVerdict.Planning(downloadId, DownloadPlanOutcome.ReleaseNotEligible,
                 "Identification needs fresh prdb authority; the ordinary schedule will validate it before acquisition.");
         }
@@ -281,7 +297,7 @@ public sealed class PersonDownloads(
         var planOutcome = OutcomeOf(ranking, release);
         if (planOutcome != DownloadPlanOutcome.Ready)
         {
-            if (!automatic)
+            if (stagesWanted)
             {
                 await PersistWantedIntentAsync(videoId, cancellationToken);
             }
@@ -293,7 +309,7 @@ public sealed class PersonDownloads(
             || installation.SabnzbdApiKey is null
             || installation.SabnzbdCategory is null)
         {
-            if (!automatic) await PersistWantedIntentAsync(videoId, cancellationToken);
+            if (stagesWanted) await PersistWantedIntentAsync(videoId, cancellationToken);
             return DownloadVerdict.Connection(downloadId, "SABnzbd is not configured.");
         }
 
@@ -304,7 +320,7 @@ public sealed class PersonDownloads(
         if (categories.Outcome != SabnzbdConnectionOutcome.Saved
             || !categories.Categories.Contains(installation.SabnzbdCategory, StringComparer.Ordinal))
         {
-            if (!automatic) await PersistWantedIntentAsync(videoId, cancellationToken);
+            if (stagesWanted) await PersistWantedIntentAsync(videoId, cancellationToken);
             return DownloadVerdict.Connection(
                 downloadId,
                 categories.Outcome == SabnzbdConnectionOutcome.Saved
@@ -329,7 +345,7 @@ public sealed class PersonDownloads(
             cancellationToken);
         if (nzb.Refusal is not null)
         {
-            if (!automatic) await PersistWantedIntentAsync(videoId, cancellationToken);
+            if (stagesWanted) await PersistWantedIntentAsync(videoId, cancellationToken);
             return DownloadVerdict.Indexer(downloadId, "The NZB could not be fetched from the indexer.");
         }
 
@@ -368,15 +384,14 @@ public sealed class PersonDownloads(
                 return acquired;
             }
 
-            if (request == Request.Retry && await context.Downloads.AnyAsync(
-                    row => row.VideoId == videoId && row.State != DownloadState.Failed,
-                    cancellationToken))
+            if (request == Request.Retry && !await DownloadRetryRoutine.Retryable(context, installation.RetryBudget)
+                    .AnyAsync(row => row.VideoId == videoId, cancellationToken))
             {
                 await transaction.RollbackAsync(cancellationToken);
                 return DownloadVerdict.Planning(
                     downloadId,
                     DownloadPlanOutcome.ReleaseNotEligible,
-                    "Another Download for this Video is already active; no automatic retry was submitted.");
+                    "This Video is no longer waiting for a retry; nothing was submitted.");
             }
 
             if (!await ReleaseIdentificationWork.WithCurrentAuthority(context, time.GetUtcNow()).AnyAsync(
@@ -429,7 +444,7 @@ public sealed class PersonDownloads(
             }
 
             context.Downloads.Add(download);
-            if (!automatic)
+            if (stagesWanted)
             {
                 await accountPreferences.StageWantedAsync(videoId, now, cancellationToken);
             }
@@ -447,7 +462,8 @@ public sealed class PersonDownloads(
         if (!automatic)
         {
             var claimed = await context.Downloads
-                .Where(row => row.Id == download.Id && row.SubmissionState == DownloadSubmissionState.Pending)
+                .Where(row => row.Id == download.Id && row.SubmissionState == DownloadSubmissionState.Pending
+                    && row.State == DownloadState.Outstanding)
                 .ExecuteUpdateAsync(
                     update => update.SetProperty(row => row.SubmissionState, DownloadSubmissionState.Submitting),
                     cancellationToken);
@@ -535,7 +551,7 @@ public sealed class PersonDownloads(
 
     private static DownloadVerdict VerdictOf(DownloadRow row) => row switch
     {
-        { SubmissionState: DownloadSubmissionState.Pending } => new(
+        { SubmissionState: DownloadSubmissionState.Pending, State: DownloadState.Outstanding } => new(
             DownloadOutcome.Pending,
             row.Id,
             row.State,

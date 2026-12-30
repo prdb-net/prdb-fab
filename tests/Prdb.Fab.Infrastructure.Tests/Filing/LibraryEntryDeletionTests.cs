@@ -118,6 +118,45 @@ public sealed class LibraryEntryDeletionTests
         }
     }
 
+    [Fact]
+    public async Task A_delete_whose_request_is_aborted_still_records_the_file_that_is_gone()
+    {
+        var root = TemporaryDirectory();
+        var directory = Directory.CreateDirectory(Path.Combine(root, "Entry")).FullName;
+        var path = Path.Combine(directory, "gone.mkv");
+        await File.WriteAllBytesAsync(path, new byte[17], TestContext.Current.CancellationToken);
+
+        try
+        {
+            await using var database = await TestDatabase.CreateAsync();
+            var videoId = Guid.NewGuid();
+            var fileId = Guid.NewGuid();
+            await SeedAsync(database, videoId, directory, FileRow(fileId, videoId, path, 17, "1080p"));
+            using var request = new CancellationTokenSource();
+
+            await using (var scope = database.Scope())
+            {
+                var deletion = ActivatorUtilities.CreateInstance<LibraryEntryDeletion>(
+                    scope.ServiceProvider,
+                    new AbortingTime(request));
+                var verdict = await deletion.DeleteAsync(videoId, [fileId], request.Token);
+                Assert.Equal(LibraryEntryDeleteOutcome.Deleted, verdict!.Outcome);
+            }
+
+            Assert.True(request.IsCancellationRequested);
+            Assert.False(File.Exists(path));
+            await using var check = database.Scope();
+            var context = check.ServiceProvider.GetRequiredService<FabDbContext>();
+            Assert.Empty(await context.VideoFiles.ToListAsync(TestContext.Current.CancellationToken));
+            Assert.Empty(await context.LibraryEntries.ToListAsync(TestContext.Current.CancellationToken));
+            Assert.Equal("Deleted", (await context.OperationLogEntries.SingleAsync(TestContext.Current.CancellationToken)).Act);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static async Task SeedAsync(
         TestDatabase database,
         Guid videoId,
@@ -149,6 +188,16 @@ public sealed class LibraryEntryDeletionTests
         QualityLabel = quality,
         SizeBytes = size,
     };
+
+    /// <summary>The clock is first read once the file is gone, so reading it is where the browser leaves.</summary>
+    internal sealed class AbortingTime(CancellationTokenSource request) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow()
+        {
+            request.Cancel();
+            return new DateTimeOffset(2026, 9, 13, 12, 0, 0, TimeSpan.Zero);
+        }
+    }
 
     private static string TemporaryDirectory()
     {

@@ -35,9 +35,9 @@ function NotificationForm({ held }: { held: NotificationSettingsState }) {
     },
   })
   return <form className={formStyles.form} onSubmit={event => { event.preventDefault(); save.mutate() }}>
-    <Switch checked={enabled} onChange={setEnabled} label="Send notifications" />
+    <Switch checked={enabled} disabled={save.isPending} onChange={checked => { setEnabled(checked); save.reset() }} label="Send notifications" />
     <Field label="Webhook URL" hint={held.configured ? 'A URL is stored. Leave blank to keep it.' : 'An HTTP or HTTPS destination that accepts JSON POST requests.'}>
-      {id => <input id={id} className={formStyles.field} type="url" autoComplete="off" value={url} onChange={event => setUrl(event.target.value)} />}
+      {id => <input id={id} className={formStyles.field} type="url" autoComplete="off" disabled={save.isPending} value={url} onChange={event => { setUrl(event.target.value); save.reset() }} />}
     </Field>
     <SaveBar label="Save notifications" dirty={enabled !== stored || url.length > 0} pending={save.isPending}>
       {save.data && <Verdict tone={save.data.accepted ? 'done' : 'refusal'}>{save.data.detail}</Verdict>}

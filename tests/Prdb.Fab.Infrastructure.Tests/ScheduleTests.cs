@@ -228,6 +228,42 @@ public sealed class ScheduleTests
             await context.RoutineRuns.CountAsync(TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    /// A routine and the record of its run share one context. Rows the database
+    /// refused must not travel with that record, or the failure is never
+    /// written, the due time never moves and the lane stands still.
+    /// </summary>
+    [Fact]
+    public async Task A_refused_write_is_recorded_as_a_failure_and_moves_the_due_time()
+    {
+        await using var database = await TestDatabase.CreateAsync(also: services =>
+            services.AddScoped<IRoutine>(provider =>
+                new RefusedWriteRoutine(provider.GetRequiredService<FabDbContext>())));
+        await using (var scope = database.Scope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            context.Routines.Add(new RoutineRow
+            {
+                Name = RefusedWriteRoutine.RoutineName,
+                Lane = Lane.Bulk,
+                DueAt = database.Time.GetUtcNow(),
+            });
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using (var scope = database.Scope())
+        {
+            await scope.ServiceProvider.GetRequiredService<RoutineRunner>()
+                .TurnAsync(Lane.Bulk, TestContext.Current.CancellationToken);
+        }
+
+        await using var reading = database.Scope();
+        var row = await reading.ServiceProvider.GetRequiredService<FabDbContext>().Routines
+            .SingleAsync(item => item.Name == RefusedWriteRoutine.RoutineName, TestContext.Current.CancellationToken);
+        Assert.Equal(1, row.ConsecutiveFailures);
+        Assert.True(row.DueAt > database.Time.GetUtcNow());
+    }
+
     private static async Task RegisterAsync(TestDatabase database)
     {
         await using var scope = database.Scope();
@@ -262,6 +298,29 @@ public sealed class ScheduleTests
 
             await store.RecordAsync(
                 row.Id, result, routine.Cadence, TestContext.Current.CancellationToken);
+        }
+    }
+
+    private sealed class RefusedWriteRoutine(FabDbContext context) : IRoutine
+    {
+        public const string RoutineName = "refused-write-test";
+
+        public string Name => RoutineName;
+
+        public Lane Lane => Lane.Bulk;
+
+        public TimeSpan Cadence => TimeSpan.FromMinutes(1);
+
+        public async Task<RunResult> RunAsync(string? target, CancellationToken cancellationToken)
+        {
+            // No such routine, so the foreign key refuses it.
+            context.RoutineRuns.Add(new RoutineRunRow
+            {
+                RoutineId = long.MaxValue,
+                Outcome = RunOutcome.Succeeded,
+            });
+            await context.SaveChangesAsync(cancellationToken);
+            return RunResult.Handled(1);
         }
     }
 

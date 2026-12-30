@@ -24,8 +24,10 @@ public static class AcquisitionServiceCollectionExtensions
         services.AddScoped<SabnzbdRoutine>();
         services.AddSingleton<DownloadProgress>();
         services.AddScoped<DownloadFollowingRoutine>();
+        services.AddScoped<DownloadRetryRoutine>();
         services.AddScoped<IRoutine>(provider => provider.GetRequiredService<SabnzbdRoutine>());
         services.AddScoped<IRoutine>(provider => provider.GetRequiredService<DownloadFollowingRoutine>());
+        services.AddScoped<IRoutine>(provider => provider.GetRequiredService<DownloadRetryRoutine>());
         return services;
     }
 }

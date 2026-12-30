@@ -7,8 +7,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 using Prdb.Fab.Core.Access;
+using Prdb.Fab.Core.Backup;
 using Prdb.Fab.Infrastructure.Access;
+using Prdb.Fab.Infrastructure.Backup;
 using Prdb.Fab.Infrastructure.Persistence;
+using Prdb.Fab.Infrastructure.Tests.Backup;
 
 using Xunit;
 
@@ -37,6 +40,46 @@ public sealed class PasswordConcurrencyTests
 
         Assert.Equal(SetPasswordOutcome.AlreadySet, verdict.Outcome);
         await AssertPasswordAsync(database, Password, Replacement);
+    }
+
+    [Fact]
+    public async Task A_restore_cannot_overwrite_a_password_set_while_the_file_was_read()
+    {
+        string file;
+        await using (var source = await TestDatabase.CreateAsync())
+        {
+            await APopulatedInstallation.SeedAsync(source);
+            await using var export = source.Scope();
+            file = BackupJson.Write(await export.ServiceProvider.GetRequiredService<Backups>()
+                .ReadAsync(TestContext.Current.CancellationToken));
+        }
+
+        var interleave = new AfterInstallationRead();
+        await using var database = await CreateAsync(interleave);
+        interleave.Next = () => SetAsync(database);
+
+        var mounts = Directory.CreateTempSubdirectory("prdb-fab-claim");
+        try
+        {
+            await using var scope = database.Scope();
+            var act = await scope.ServiceProvider.GetRequiredService<Restores>().ApplyAsync(
+                file,
+                new RestoreRoots(
+                    mounts.CreateSubdirectory("library").FullName,
+                    mounts.CreateSubdirectory("downloads").FullName),
+                TestContext.Current.CancellationToken);
+
+            Assert.Equal(RestoreOutcome.NotOffered, act.Outcome);
+        }
+        finally
+        {
+            mounts.Delete(recursive: true);
+        }
+
+        await AssertPasswordAsync(database, Password, Replacement);
+        await using var check = database.Scope();
+        Assert.Empty(await check.ServiceProvider.GetRequiredService<FabDbContext>()
+            .Indexers.ToListAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]

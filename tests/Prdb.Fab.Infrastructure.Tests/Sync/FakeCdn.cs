@@ -18,6 +18,7 @@ internal sealed class FakeCdn : HttpMessageHandler
     private readonly Dictionary<string, byte[]> images = [];
     private readonly Dictionary<string, string> types = [];
     private readonly HashSet<string> gone = [];
+    private readonly Dictionary<string, bool> broken = [];
 
     /// <summary>Every URL asked for, in the order it was asked for.</summary>
     public List<string> Asked { get; } = [];
@@ -74,6 +75,17 @@ internal sealed class FakeCdn : HttpMessageHandler
         return this;
     }
 
+    /// <summary>
+    /// Answers 200 at this URL and then loses the connection partway through
+    /// the body, or goes silent there without closing it.
+    /// </summary>
+    public FakeCdn BreaksOff(string url, bool silently = false)
+    {
+        broken[url] = silently;
+
+        return this;
+    }
+
     /// <summary>How many bytes this URL serves, which is what eviction weighs.</summary>
     public int Weight(string url) => images[url].Length;
 
@@ -88,6 +100,14 @@ internal sealed class FakeCdn : HttpMessageHandler
         if (gone.Contains(url))
         {
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+
+        if (broken.TryGetValue(url, out var silently))
+        {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new HalfABody(silently)),
+            });
         }
 
         if (!images.TryGetValue(url, out var bytes))
@@ -148,5 +168,55 @@ internal sealed class FakeCdn : HttpMessageHandler
         signature.CopyTo(image);
 
         return image;
+    }
+
+    /// <summary>A few bytes, and then either an error or nothing at all.</summary>
+    private sealed class HalfABody(bool silently) : Stream
+    {
+        private bool begun;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default)
+        {
+            if (!begun)
+            {
+                begun = true;
+                buffer.Span[..4].Fill(0xFF);
+
+                return 4;
+            }
+
+            if (silently)
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+
+            throw new IOException("The connection was reset.");
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override void Flush() => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

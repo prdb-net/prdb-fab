@@ -194,6 +194,30 @@ public sealed class PreviewAssetStore(FabDatabaseLocation location, ILogger<Prev
         }
     }
 
+    /// <summary>
+    /// Drops the half-written files last touched before <paramref name="before"/>.
+    /// </summary>
+    /// <remarks>
+    /// A write that throws takes its own away, so what is found here is what a
+    /// killed container left. Nothing else would: the name is not an id, so
+    /// eviction neither sees the file nor counts what it weighs.
+    /// </remarks>
+    public void SweepParts(DateTimeOffset before)
+    {
+        if (!Directory.Exists(root))
+        {
+            return;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(root, "*.part", SearchOption.AllDirectories))
+        {
+            if (File.GetLastWriteTimeUtc(file) < before.UtcDateTime)
+            {
+                Remove(file);
+            }
+        }
+    }
+
     private void Remove(string path)
     {
         try
@@ -218,7 +242,7 @@ public sealed class PreviewAssetStore(FabDatabaseLocation location, ILogger<Prev
         catch (Exception failed) when (failed is IOException or UnauthorizedAccessException)
         {
             // The half-written file of a write that threw. It carries no
-            // version anybody will look for and the sweep skips it by name.
+            // version anybody will look for, and SweepParts takes it later.
         }
     }
 }

@@ -59,6 +59,7 @@ function ReportingForm({ held }: { held: ReportingSettingsState }) {
       })
       setSaved(true)
       void queries.invalidateQueries({ queryKey: ['reporting-settings'] })
+      void queries.invalidateQueries({ queryKey: ['status'] })
     },
   })
 

@@ -84,7 +84,6 @@ function AutomationOverview() {
  */
 function RuleCard({ rule }: { rule: AutomationRuleView }) {
   const queries = useQueryClient()
-  const [enabled, setEnabled] = useState(rule.enabled)
 
   const toggle = useMutation({
     mutationFn: (next: boolean) =>
@@ -95,18 +94,20 @@ function RuleCard({ rule }: { rule: AutomationRuleView }) {
         maximumSize: rule.maximumSize === null ? null : Number(rule.maximumSize),
         allowedIndexerIds: rule.allowedIndexers.map((indexer) => indexer.id),
       }),
-    onSuccess: (answer) => {
-      if (!answer.saved) {
-        setEnabled(rule.enabled)
-        return
-      }
+    onSuccess: async (answer) => {
+      if (!answer.saved) return
 
-      void queries.invalidateQueries({ queryKey: ['automation-settings'] })
       void queries.invalidateQueries({ queryKey: ['autopilot'] })
       void queries.invalidateQueries({ queryKey: ['releases'] })
       void queries.invalidateQueries({ queryKey: ['status'] })
+      // Awaited, so the switch shows what was asked for until the rule says it.
+      await queries.invalidateQueries({ queryKey: ['automation-settings'] })
     },
   })
+
+  // Never a copy of its own: the editor changes the same rule, and a copy
+  // taken before its save lands would go on showing the old state.
+  const enabled = toggle.isPending ? toggle.variables : rule.enabled
 
   const indexers = rule.allowedIndexers.map((indexer) => indexer.name)
 
@@ -127,7 +128,7 @@ function RuleCard({ rule }: { rule: AutomationRuleView }) {
           <Switch
             checked={enabled}
             disabled={toggle.isPending}
-            onChange={(next) => { setEnabled(next); toggle.mutate(next) }}
+            onChange={(next) => toggle.mutate(next)}
             label={enabled ? 'Enabled' : 'Disabled'}
           />
           <SettingsLink to={`/settings/automation/rules/${rule.id}`}>Edit</SettingsLink>
@@ -374,6 +375,8 @@ function AutomationRuleScreen({ id }: { id: string }) {
       void queryClient.invalidateQueries({ queryKey: ['status'] })
       void navigate({ pathname: '/settings/automation', search })
     },
+    // The refusal is on the page, which the dialog covers.
+    onError: () => setConfirming(null),
   })
 
   const indexers = settings.data?.indexers ?? []
@@ -387,7 +390,7 @@ function AutomationRuleScreen({ id }: { id: string }) {
     )
   }
 
-  if (settings.isError || (!creating && !existing)) {
+  if (!settings.data || (!creating && !existing)) {
     return (
       <SettingsPage
         title="Automation Rule unavailable"
@@ -583,7 +586,9 @@ function same(one: RuleDraft, other: RuleDraft): boolean {
 }
 
 function fromBytes(bytes: number | string | null): string {
-  return bytes === null ? '' : String(Number(bytes) / 1024 ** 3)
+  // Nine decimals are about one byte, so this undoes the whole-byte rounding in
+  // toBytes: 1.2 comes back as 1.2, which the field's step accepts.
+  return bytes === null ? '' : String(Number((Number(bytes) / 1024 ** 3).toFixed(9)))
 }
 
 function toBytes(gib: string): number | null {

@@ -95,6 +95,32 @@ public sealed class PinningTests
     }
 
     /// <summary>
+    /// Pinned rows never leave the front of the first-seen order, so a walk that
+    /// stopped at the first window of them would never evict again.
+    /// </summary>
+    [Fact]
+    public async Task Eviction_walks_past_a_whole_window_of_pinned_videos()
+    {
+        await using var database = await CreateAsync();
+
+        var videos = await FillAsync(database, CatalogueEviction.AWindow + 20);
+        var pinned = videos.Take(CatalogueEviction.AWindow).ToList();
+
+        await using (var scope = database.Scope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            context.WantedVideos.AddRange(pinned.Select(id => new WantedVideoRow { VideoId = id }));
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var eviction = await EvictAsync(database, CatalogueEviction.AWindow - 10);
+
+        Assert.Equal(20, eviction.Removed);
+        Assert.Equal(videos.Count, eviction.Examined);
+        Assert.Equal(pinned, await IdsAsync(database));
+    }
+
+    /// <summary>
     /// A catalogue already under its ceiling is not walked at all, which is the
     /// ordinary state and the one this costs a single count.
     /// </summary>

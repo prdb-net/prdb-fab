@@ -175,6 +175,31 @@ public sealed class CollectionImportTests : IDisposable
     }
 
     [Fact]
+    public async Task An_imported_entry_deleted_since_does_not_hold_the_barrier_after_a_restore()
+    {
+        await using var db = await TestDatabase.CreateAsync();
+        await SeedAsync(db);
+        await ApproveAsync(db);
+        await RunImportAsync(db);
+        await RunFilingAsync(db);
+        await RunImportAsync(db);
+        Assert.Equal("Ready", await PhaseAsync(db));
+        await using (var scope = db.Scope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            var file = await context.VideoFiles.SingleAsync(Token);
+            var deleted = await scope.ServiceProvider.GetRequiredService<LibraryEntryDeletion>()
+                .DeleteAsync(file.LibraryEntryVideoId, [file.Id], Token);
+            Assert.Equal(LibraryEntryDeleteOutcome.Deleted, deleted!.Outcome);
+            // What a Restore leaves behind once its scan and planning are done.
+            await context.CollectionPreparations.ExecuteUpdateAsync(update => update.SetProperty(row => row.Phase, "Validating"), Token);
+            await context.CollectionFiles.ExecuteUpdateAsync(update => update.SetProperty(row => row.ValidatedAt, (DateTimeOffset?)null), Token);
+        }
+        await RunImportAsync(db);
+        Assert.Equal("Ready", await PhaseAsync(db));
+    }
+
+    [Fact]
     public async Task Two_scanned_copies_cannot_both_receive_the_same_destination_in_one_preview_batch()
     {
         await using var db = await TestDatabase.CreateAsync();

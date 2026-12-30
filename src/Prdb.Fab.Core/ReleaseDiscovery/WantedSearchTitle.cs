@@ -20,7 +20,10 @@ public static class WantedSearchTitle
     public static string? QueryFor(string? title, string? site)
     {
         var words = Of(title);
-        if (IsSearchable(words))
+
+        // "Mommy's" is one word, though it is sent as two.
+        var joined = title?.Replace("'", string.Empty).Replace("\u2019", string.Empty);
+        if (IsSearchable(Of(joined)))
         {
             return words;
         }

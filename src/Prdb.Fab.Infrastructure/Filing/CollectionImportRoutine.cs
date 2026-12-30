@@ -50,7 +50,9 @@ public sealed class CollectionImportRoutine(FabDbContext context, FilingRoutine 
                     if (arrival?.State == ArrivingFileState.Filed)
                     {
                         var held = await context.VideoFiles.Where(row => row.LibraryEntryVideoId == arrival.VideoId && row.QualityLabel == arrival.QualityLabel).ToListAsync(cancellationToken);
-                        if (!held.Any(row => File.Exists(row.FiledPath) && mover.Matches(row.FiledPath, row.SizeBytes, row.OsHash)))
+                        // No record at all means the person deleted it from the
+                        // Library since, which leaves nothing to verify.
+                        if (held.Count > 0 && !held.Any(row => File.Exists(row.FiledPath) && mover.Matches(row.FiledPath, row.SizeBytes, row.OsHash)))
                             throw new IOException("A previously imported file could not be verified in the Library.");
                         file.ValidatedAt = time.GetUtcNow();
                         continue;
@@ -131,8 +133,13 @@ internal static class CollectionChanges
         file.PreviewEvidence = null;
         file.ValidatedAt = null;
         var preparation = await context.CollectionPreparations.AsTracking().SingleAsync(token);
-        preparation.Phase = "Planning";
-        preparation.Error = null;
+        // A scan still under way reaches Planning by itself. Jumping there would
+        // abandon the files and directories it has not read yet.
+        if (preparation.Phase is not ("Inventory" or "Probing" or "Identifying"))
+        {
+            preparation.Phase = "Planning";
+            preparation.Error = null;
+        }
         preparation.Revision++;
         file.PreviewDetail = detail;
         await context.SaveChangesAsync(token);

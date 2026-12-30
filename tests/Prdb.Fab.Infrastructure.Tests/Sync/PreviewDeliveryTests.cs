@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Prdb.Fab.Core.Scheduling;
 using Prdb.Fab.Core.Sync;
+using Prdb.Fab.Infrastructure.Connections;
 using Prdb.Fab.Infrastructure.Persistence;
 using Prdb.Fab.Infrastructure.Sync;
 
@@ -433,7 +434,8 @@ public sealed class PreviewDeliveryTests
 
     /// <summary>
     /// The switch off stops unsent uploads and drops nothing: what is generated
-    /// waits, and the thirty-day expiry is what settles it if it stays off.
+    /// waits until it is switched on again, because the thirty-day expiry is
+    /// about an intent nothing was made from.
     /// </summary>
     [Fact]
     public async Task Nothing_is_sent_while_the_switch_is_off()
@@ -592,6 +594,193 @@ public sealed class PreviewDeliveryTests
         // And the older pair went first, which is the order a bounded backlog
         // has to drain in.
         Assert.Equal(PreviewPublicationState.Sent, (await RowAsync(database)).State);
+    }
+
+    /// <summary>
+    /// A request finishes when there is nothing left to take up, which says
+    /// nothing about the uploads behind it. A paused one holds them.
+    /// </summary>
+    [Theory]
+    [InlineData(PreviewBackfillState.Finished, PreviewPublicationState.Sent, 1)]
+    [InlineData(PreviewBackfillState.Paused, PreviewPublicationState.Ready, 0)]
+    public async Task A_finished_request_s_pairs_still_go_out_and_a_paused_one_s_wait(
+        PreviewBackfillState request,
+        PreviewPublicationState expected,
+        int submissions)
+    {
+        var prdb = new FakePrdbApi().AnswersCreated(Submissions, Accepted());
+
+        await using var database = await CreateAsync(prdb);
+        await GiveAsync(database);
+        await ForARequestAsync(database, request);
+
+        await RunAsync(database);
+
+        Assert.Equal(expected, (await RowAsync(database)).State);
+        Assert.Equal(submissions, prdb.AskingFor(Submissions).Count);
+    }
+
+    /// <summary>
+    /// Sending an uncertain upload again is a person's own act, so the Library
+    /// request that first selected it has no say in it any more.
+    /// </summary>
+    [Theory]
+    [InlineData(PreviewBackfillState.Cancelled)]
+    [InlineData(PreviewBackfillState.Paused)]
+    public async Task An_upload_somebody_sends_again_goes_whatever_became_of_its_request(
+        PreviewBackfillState request)
+    {
+        var prdb = new FakePrdbApi().AnswersCreated(Submissions, Accepted());
+
+        await using var database = await CreateAsync(prdb);
+        await GiveAsync(database);
+        await ForARequestAsync(database, request);
+
+        await using (var scope = database.Scope())
+        {
+            await scope.ServiceProvider.GetRequiredService<FabDbContext>()
+                .PreviewPublications
+                .Where(row => row.Id == Publication)
+                .ExecuteUpdateAsync(
+                    update => update.SetProperty(row => row.State, PreviewPublicationState.Uncertain),
+                    TestContext.Current.CancellationToken);
+        }
+
+        await using (var scope = database.Scope())
+        {
+            Assert.True(await scope.ServiceProvider.GetRequiredService<PublicationProgress>()
+                .SendAgainAsync(Publication, TestContext.Current.CancellationToken));
+        }
+
+        await RunAsync(database);
+
+        Assert.Equal(PreviewPublicationState.Sent, (await RowAsync(database)).State);
+        Assert.Single(prdb.AskingFor(Submissions));
+    }
+
+    /// <summary>
+    /// The row is read before the budget is, and that wait is long enough for
+    /// somebody to cancel or pause in. Neither may be overwritten by the claim.
+    /// </summary>
+    [Theory]
+    [InlineData(true, PreviewPublicationState.Dropped)]
+    [InlineData(false, PreviewPublicationState.Ready)]
+    public async Task A_request_stopped_while_the_budget_is_read_sends_nothing(
+        bool cancels,
+        PreviewPublicationState expected)
+    {
+        var prdb = new FakePrdbApi().AnswersCreated(Submissions, Accepted());
+        var request = Guid.Empty;
+        var stopped = false;
+        TestDatabase? running = null;
+
+        await using var database = await TestDatabase.CreateAsync(prdb: prdb, also: services =>
+        {
+            services.AddFabSync();
+            services.AddHttpClient(FabTransports.Prdb).AddHttpMessageHandler(() => new WhileReadingTheBudget(async () =>
+            {
+                await using var scope = running!.Scope();
+                var backfill = scope.ServiceProvider.GetRequiredService<PreviewBackfill>();
+
+                stopped = cancels
+                    ? await backfill.CancelAsync(request, TestContext.Current.CancellationToken) is not null
+                    : await backfill.PauseAsync(request, TestContext.Current.CancellationToken);
+            }));
+        });
+
+        running = database;
+        await GiveAsync(database);
+        request = await ForARequestAsync(database, PreviewBackfillState.Running);
+
+        await RunAsync(database);
+
+        Assert.True(stopped, "the budget was never read, so nothing was stopped.");
+        Assert.Equal(expected, (await RowAsync(database)).State);
+        Assert.Equal(!cancels, Store(database).Holds(Publication));
+        Assert.Empty(prdb.AskingFor(Submissions));
+    }
+
+    /// <summary>
+    /// A connection that was never made carried nothing, so there is no
+    /// question for a person to answer and the pair simply waits.
+    /// </summary>
+    [Theory]
+    [InlineData(HttpRequestError.ConnectionError)]
+    [InlineData(HttpRequestError.NameResolutionError)]
+    [InlineData(HttpRequestError.SecureConnectionError)]
+    public async Task An_upload_that_never_connected_waits_rather_than_being_uncertain(HttpRequestError error)
+    {
+        var reachable = false;
+        var prdb = new FakePrdbApi
+        {
+            BeforeReply = _ => reachable
+                ? Task.CompletedTask
+                : throw new HttpRequestException(error, "Nothing answered at that address."),
+        }.AnswersCreated(Submissions, Accepted());
+
+        await using var database = await CreateAsync(prdb);
+        await GiveAsync(database);
+
+        Assert.Equal(RunOutcome.Failed, (await RunAsync(database)).Outcome);
+
+        var row = await RowAsync(database);
+
+        Assert.Equal(PreviewPublicationState.Ready, row.State);
+        Assert.Null(row.SettledAt);
+        Assert.True(Store(database).Holds(row.Id), "an upload that never left lost its bytes.");
+
+        reachable = true;
+
+        await RunAsync(database);
+
+        Assert.Equal(PreviewPublicationState.Sent, (await RowAsync(database)).State);
+    }
+
+    /// <summary>Puts the generated pair behind a Library request in this state.</summary>
+    private static async Task<Guid> ForARequestAsync(TestDatabase database, PreviewBackfillState state)
+    {
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        var id = Guid.NewGuid();
+
+        context.PreviewBackfills.Add(new PreviewBackfillRow
+        {
+            Id = id,
+            UserHash = UserHash,
+            State = state,
+            Selected = 1,
+            TakenUp = 1,
+            RequestedAt = database.Time.GetUtcNow(),
+        });
+
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        await context.PreviewPublications
+            .Where(row => row.Id == Publication)
+            .ExecuteUpdateAsync(
+                update => update.SetProperty(row => row.BackfillId, id),
+                TestContext.Current.CancellationToken);
+
+        return id;
+    }
+
+    /// <summary>Runs something once, while the budget reading is on its way.</summary>
+    private sealed class WhileReadingTheBudget(Func<Task> meanwhile) : DelegatingHandler
+    {
+        private bool done;
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            if (!done && request.RequestUri!.AbsolutePath == "/rate-limit")
+            {
+                done = true;
+                await meanwhile();
+            }
+
+            return await base.SendAsync(request, cancellationToken);
+        }
     }
 
     private static async Task<RunResult> RunAsync(TestDatabase database)

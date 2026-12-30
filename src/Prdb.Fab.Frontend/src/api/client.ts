@@ -76,9 +76,6 @@ export type ActorVideos = Schema['ActorVideos']
 export type ActorVideoLoadStart = Schema['ActorVideoLoadStart']
 export type ReleasePage = Schema['ReleasePage']
 export type IdentificationState = Schema['IdentificationState']
-export type ReleaseDiscoveryRoutine = Schema['ReleaseDiscoveryRoutine']
-export type ReleaseDiscoveryRoutineKind = Schema['ReleaseDiscoveryRoutineKind']
-export type ReleaseDiscoveryRunNowVerdict = Schema['ReleaseDiscoveryRunNowVerdict']
 export type ManualSearchView = Schema['ManualSearchView']
 export type ManualSearchStartVerdict = Schema['ManualSearchStartVerdict']
 export type ManualSearchRetryVerdict = Schema['ManualSearchRetryVerdict']
@@ -295,12 +292,6 @@ export async function saveIdentificationSettings(
 
 export async function readAutomationSettings(): Promise<AutomationSettingsState> {
   return json<AutomationSettingsState>(await fetch('/api/settings/automation'))
-}
-
-export async function readAutomationRule(id: string): Promise<AutomationRuleView> {
-  return json<AutomationRuleView>(
-    await fetch(`/api/settings/automation/rules/${segment(id)}`),
-  )
 }
 
 export async function saveAutomaticDownloadCap(
@@ -643,21 +634,6 @@ export async function retryManualSearchIndexer(
   return post<ManualSearchRetryVerdict>(
     `/api/releases/searches/${segment(searchId)}/indexers/${segment(indexerId)}/retry`,
   )
-}
-
-/** Reading these local schedule rows never starts discovery work. */
-export async function readReleaseDiscoveryRoutines(): Promise<ReleaseDiscoveryRoutine[]> {
-  return json<ReleaseDiscoveryRoutine[]>(await fetch('/api/releases/discovery-routines'))
-}
-
-/**
- * Makes the existing schedule row due. The lane still owns execution and all
- * of its ordinary Governor and query-budget limits.
- */
-export async function runReleaseDiscoveryRoutine(
-  routine: Pick<ReleaseDiscoveryRoutine, 'kind' | 'target'>,
-): Promise<ReleaseDiscoveryRunNowVerdict> {
-  return post<ReleaseDiscoveryRunNowVerdict>('/api/releases/discovery-routines/run-now', routine)
 }
 
 export async function previewReleaseDownload(

@@ -8,7 +8,7 @@ known Quality above the ceiling. Within one Quality, ADR 0008's existing total
 Release Ranking still decides.
 
 Newznab does not guarantee a Quality field. For this deliberately
-person-originated convenience action only, common Release-name tags therefore
+person-originated convenience action and its retries only, common Release-name tags therefore
 act as a hint: `2160p`, `4K`, `UHD`, `1080p`, `FHD`, `720p`, and `480p`. A
 Release without one of those tags remains the last fallback, in its existing
 ranked position. This is not Identification evidence, does not alter automatic
@@ -24,6 +24,13 @@ The card's primary Download control submits through the same durable manual
 acquisition path as an exact Release choice. The overflow menu always links to
 the Video's Release view, so inspecting and choosing a particular Release stays
 available.
+
+**The automatic retry of a person's Download keeps the ceiling.** ADR 0016
+submits the next Release when one fails. That is still the person's Download,
+so the next Release is chosen the way the card chooses it. Otherwise a `1080p`
+that failed would be followed by the `2160p` the person had ruled out. When only
+Releases above the ceiling are left, nothing more is submitted and the Video
+stays Wanted.
 
 ## Considered options
 
@@ -47,6 +54,11 @@ The UI states this limitation instead of pretending the hint is complete.
 
 - The preference is exported with the rest of the installation settings.
 - A higher known Quality can still be chosen explicitly from the Release view.
+- A Release above the ceiling that was chosen explicitly and then failed is
+  retried at or below it. The Download does not record how its Release was
+  chosen, and a retry is not a second explicit choice.
+- Raising the ceiling makes the Releases it held back available to the next
+  retry.
 - A misleading Release-name tag may select a different Release, but can never
   decide Identification or the Quality recorded in the Library.
 - ADR 0008 remains unchanged for Automation and for ordering Releases within a

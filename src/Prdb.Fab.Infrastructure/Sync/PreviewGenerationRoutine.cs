@@ -117,10 +117,11 @@ public sealed class PreviewGenerationRoutine(
         // waiting for their own uploads, and the backlog drains before another
         // is made. It is also what bounds a backfill — it drains through the
         // ceiling rather than around it — so this is asked before anything is
-        // taken up as well as before anything is decoded.
-        if (await context.PreviewPublications.CountAsync(
-                row => row.State == PreviewPublicationState.Ready,
-                cancellationToken) >= PreviewPublicationContract.MostWaiting)
+        // taken up as well as before anything is decoded. Pairs of a paused
+        // request are not counted: their upload is not coming, and counting them
+        // would stop the previews of newly filed files as well.
+        if (await PreviewPublications.InTheUploadQueue(context).CountAsync(cancellationToken)
+            >= PreviewPublicationContract.MostWaiting)
         {
             return settled > 0 ? RunResult.Handled(settled) : RunResult.NothingToDo;
         }
@@ -162,7 +163,8 @@ public sealed class PreviewGenerationRoutine(
     /// <para>
     /// A row belonging to a request that is paused is passed over rather than
     /// given up: pausing holds work back and gives nothing up, which is what
-    /// makes resuming mean anything.
+    /// makes resuming mean anything. One belonging to a finished request is still
+    /// owed: finishing says only that there is nothing left to take up.
     /// </para>
     /// </remarks>
     private async Task<PreviewPublicationRow?> NextAsync(
@@ -182,7 +184,8 @@ public sealed class PreviewGenerationRoutine(
                ?? await owed
                    .Where(row => context.PreviewBackfills.Any(
                        request => request.Id == row.BackfillId
-                                  && request.State == PreviewBackfillState.Running))
+                                  && (request.State == PreviewBackfillState.Running
+                                      || request.State == PreviewBackfillState.Finished)))
                    .OrderBy(row => row.IntendedAt)
                    .ThenBy(row => row.Id)
                    .FirstOrDefaultAsync(cancellationToken);
@@ -410,6 +413,13 @@ public sealed class PreviewGenerationRoutine(
             return await FailedAsync(owed, $"The generated pair could not be written: {failed.Message}", now, cancellationToken);
         }
 
+        if (!await StillOwedAsync(owed, cancellationToken))
+        {
+            store.Delete(owed.Id);
+
+            return settled > 0 ? RunResult.Handled(settled) : RunResult.NothingToDo;
+        }
+
         owed.State = PreviewPublicationState.Ready;
         owed.Tiles = plan.Tiles;
         owed.Columns = plan.Columns;
@@ -426,6 +436,24 @@ public sealed class PreviewGenerationRoutine(
             run.Bytes.LongLength);
 
         return Generated(settled + 1, owed.BackfillId is not null);
+    }
+
+    /// <summary>
+    /// Whether the row is still an intent, read again after the decode.
+    /// </summary>
+    /// <remarks>
+    /// The decode took minutes with nothing held, and a person may have
+    /// cancelled the request behind it meanwhile. Saving over that would leave
+    /// a pair nothing sends and nobody can cancel, waiting for good.
+    /// </remarks>
+    private async Task<bool> StillOwedAsync(
+        PreviewPublicationRow owed,
+        CancellationToken cancellationToken)
+    {
+        await context.Entry(owed).ReloadAsync(cancellationToken);
+
+        return context.Entry(owed).State != EntityState.Detached
+            && owed.State == PreviewPublicationState.Intended;
     }
 
     /// <summary>
@@ -465,6 +493,11 @@ public sealed class PreviewGenerationRoutine(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        if (!await StillOwedAsync(owed, cancellationToken))
+        {
+            return RunResult.Failed(why);
+        }
+
         owed.Attempts++;
         owed.Note = why;
 

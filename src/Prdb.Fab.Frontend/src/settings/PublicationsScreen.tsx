@@ -149,9 +149,20 @@ function LibraryRequest({
   const [confirming, setConfirming] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [refusal, setRefusal] = useState<string | null>(null)
+  // One flag for the four acts, so that the next one that works clears it.
+  const [failed, setFailed] = useState(false)
+  const onMutate = () => setFailed(false)
+  const onError = () => {
+    // The refusal is on the page, which either dialog covers.
+    setConfirming(false)
+    setCancelling(false)
+    setFailed(true)
+  }
 
   const ask = useMutation({
     mutationFn: askForLibraryPreviews,
+    onMutate,
+    onError,
     onSuccess: (verdict) => {
       setConfirming(false)
       setRefusal(verdict.refusal ?? null)
@@ -160,10 +171,12 @@ function LibraryRequest({
     },
   })
 
-  const pause = useMutation({ mutationFn: pauseLibraryPreviews, onSuccess: onSettled })
-  const resume = useMutation({ mutationFn: resumeLibraryPreviews, onSuccess: onSettled })
+  const pause = useMutation({ mutationFn: pauseLibraryPreviews, onMutate, onError, onSuccess: onSettled })
+  const resume = useMutation({ mutationFn: resumeLibraryPreviews, onMutate, onError, onSuccess: onSettled })
   const cancel = useMutation({
     mutationFn: cancelLibraryPreviews,
+    onMutate,
+    onError,
     onSuccess: (answer) => {
       setCancelling(false)
       onSettled(answer)
@@ -239,6 +252,9 @@ function LibraryRequest({
       )}
 
       {refusal && <Verdict tone="refusal">{refusal}</Verdict>}
+      {failed && (
+        <Verdict tone="refusal">Could not confirm the change. Reload to check the request.</Verdict>
+      )}
 
       {confirming && (
         <ConfirmationDialog
@@ -349,8 +365,11 @@ function Uncertain({
   held: PublicationProgressState
   onSettled: (answer: PublicationProgressState) => void
 }) {
-  const again = useMutation({ mutationFn: sendPublicationAgain, onSuccess: onSettled })
-  const leave = useMutation({ mutationFn: leavePublication, onSuccess: onSettled })
+  const [failed, setFailed] = useState(false)
+  const onMutate = () => setFailed(false)
+  const onError = () => setFailed(true)
+  const again = useMutation({ mutationFn: sendPublicationAgain, onMutate, onError, onSuccess: onSettled })
+  const leave = useMutation({ mutationFn: leavePublication, onMutate, onError, onSuccess: onSettled })
 
   if (held.uncertain.length === 0) {
     return (
@@ -367,6 +386,10 @@ function Uncertain({
         accepted them, but previews awaiting moderation cannot be checked.
         To avoid duplicates, fab waits for your decision before sending again.
       </p>
+
+      {failed && (
+        <Verdict tone="refusal">Could not confirm your decision. Reload to check this submission.</Verdict>
+      )}
 
       <ul className={styles.uncertain}>
         {held.uncertain.map((row) => (

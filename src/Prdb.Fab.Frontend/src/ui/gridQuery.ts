@@ -59,9 +59,17 @@ export function useGridQuery<T extends Paged, Row extends Identified>({
   const key = [...queryKey, 'grid']
   const cached = cache.getQueriesData<InfiniteData<T, number>>({ queryKey: key })
   // A deep link and a visit starting at the top can overlap. Stay in the
-  // longest loaded list when the reader reaches the deep link again.
-  const start = cached.reduce((earliest, [, data]) =>
-    data?.pageParams.includes(page) ? Math.min(earliest, data.pageParams[0]) : earliest, page)
+  // longest loaded list when the reader reaches the deep link again. A refresh
+  // can also leave a list with fewer pages than the address still names. That
+  // list keeps its reader, and the position in the address follows it.
+  const start = cached.reduce((earliest, [, data]) => {
+    if (!data?.pages.length) return earliest
+    const last = data.pageParams[data.pageParams.length - 1]
+    const tail = data.pages[data.pages.length - 1]
+    const count = rows(tail).length
+    const endsBefore = last < page && count > 0 && nextPage(tail, last, count) === undefined
+    return endsBefore || data.pageParams.includes(page) ? Math.min(earliest, data.pageParams[0]) : earliest
+  }, page)
 
   return useInfiniteQuery({
     queryKey: [...key, start],

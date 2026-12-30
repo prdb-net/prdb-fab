@@ -128,7 +128,8 @@ public sealed class PreviewUploadRoutine(
             || string.IsNullOrWhiteSpace(installation.PrdbApiKey))
         {
             // Not an installation that failed; one that is not connected. The
-            // rows wait, and the expiry settles them if it stays that way.
+            // rows wait until it is connected again: what expires is an intent
+            // nothing was made from, never a pair that is already generated.
             return Done(settled);
         }
 
@@ -174,7 +175,9 @@ public sealed class PreviewUploadRoutine(
     /// should see that file's picture submitted rather than queued behind five
     /// thousand historical ones. A pair belonging to a paused request waits —
     /// ADR 0064's switch-off argument applied one level down, since pausing
-    /// stops unsent uploads and gives nothing up.
+    /// stops unsent uploads and gives nothing up. One belonging to a finished
+    /// request does not: finishing says only that there is nothing left to take
+    /// up, and the uploads behind it are still owed.
     /// </remarks>
     private async Task<PreviewPublicationRow?> NextAsync(
         string userHash,
@@ -192,7 +195,8 @@ public sealed class PreviewUploadRoutine(
                ?? await ready
                    .Where(row => context.PreviewBackfills.Any(
                        request => request.Id == row.BackfillId
-                                  && request.State == PreviewBackfillState.Running))
+                                  && (request.State == PreviewBackfillState.Running
+                                      || request.State == PreviewBackfillState.Finished)))
                    .OrderBy(row => row.GeneratedAt)
                    .ThenBy(row => row.Id)
                    .FirstOrDefaultAsync(cancellationToken);
@@ -214,6 +218,15 @@ public sealed class PreviewUploadRoutine(
 
         if (sheet is null || vtt is null)
         {
+            // Read again first, because a cancellation deletes these files too,
+            // and what somebody just gave up is not to be made again.
+            await context.Entry(owed).ReloadAsync(cancellationToken);
+
+            if (owed.State != PreviewPublicationState.Ready)
+            {
+                return Done(settled);
+            }
+
             // The bytes are gone and nothing was sent. Back to the intent, so
             // that the generating routine makes them again — which is safe
             // precisely because a Ready row has never left the machine. It is
@@ -244,10 +257,32 @@ public sealed class PreviewUploadRoutine(
         // The one write that has to happen before the request, and the reason
         // the whole uncertain state is reachable: after this commit, a crash is
         // a question rather than a silence.
-        owed.State = PreviewPublicationState.Sending;
-        owed.Note = null;
+        //
+        // A conditional claim rather than a save of the tracked row, because
+        // that row was read before the wait for the budget. A request cancelled
+        // or paused in between must hold this back rather than be overwritten.
+        var claimed = await context.PreviewPublications
+            .Where(row => row.Id == owed.Id
+                          && row.State == PreviewPublicationState.Ready
+                          && (row.BackfillId == null
+                              || context.PreviewBackfills.Any(
+                                  request => request.Id == row.BackfillId
+                                             && (request.State == PreviewBackfillState.Running
+                                                 || request.State == PreviewBackfillState.Finished))))
+            .ExecuteUpdateAsync(
+                update => update
+                    .SetProperty(row => row.State, PreviewPublicationState.Sending)
+                    .SetProperty(row => row.Note, (string?)null),
+                cancellationToken);
 
-        await context.SaveChangesAsync(cancellationToken);
+        if (claimed == 0)
+        {
+            return Done(settled);
+        }
+
+        // The update went past the change tracker, and every outcome below is
+        // written as a change from Sending.
+        await context.Entry(owed).ReloadAsync(cancellationToken);
 
         SubmitVideoUserImageResponse? accepted;
 
@@ -290,6 +325,20 @@ public sealed class PreviewUploadRoutine(
             // with a token that is already cancelled — and the next run's first
             // pass reads it as exactly the question it is.
             return RunResult.Interrupted(settled);
+        }
+        catch (HttpRequestException unreached) when (unreached.HttpRequestError
+                                                         is HttpRequestError.NameResolutionError
+                                                         or HttpRequestError.ConnectionError
+                                                         or HttpRequestError.SecureConnectionError)
+        {
+            // No connection was ever made, so no byte of the request left and
+            // there is nothing to be uncertain about. The row goes back as it
+            // was, and the lane's backoff decides when prdb is tried again.
+            owed.State = PreviewPublicationState.Ready;
+
+            await context.SaveChangesAsync(cancellationToken);
+
+            return RunResult.Failed($"prdb could not be reached, so nothing was sent: {Sentence(unreached)}");
         }
         catch (Exception unanswered) when (unanswered is HttpRequestException or TaskCanceledException
                                            or IOException or OperationCanceledException)
