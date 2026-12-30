@@ -328,9 +328,9 @@ public sealed class StatusService(
             () => context.Releases.CountAsync(row => row.AutomationPending, cancellationToken));
         await SetAsync(DiscoveryRoutineNames.WantedSweep, async () =>
             (await context.WantedVideos
-                .Select(row => row.Video!.Title)
+                .Select(row => new { row.Video!.Title, Site = row.Video.Site!.Title })
                 .ToListAsync(cancellationToken))
-            .Count(title => WantedSearchTitle.IsSearchable(WantedSearchTitle.Of(title))));
+            .Count(row => WantedSearchTitle.QueryFor(row.Title, row.Site) is not null));
         await SetAsync(CatalogueRepairRoutine.RoutineName,
             async () =>
             {

@@ -212,6 +212,12 @@ an answer.
 - `CONTEXT.md`'s **Wanted Sweep** is sharpened to say what it searches with and
   that its results are identified like everything else.
 
+## Amendment: the Site joins a title too thin to search
+
+[ADR 0073](0073-a-title-too-thin-to-search-is-asked-for-with-its-site.md)
+replaces the rule that such a title is never swept. The Site is added there and
+only there; for every other title the reasoning above stands.
+
 ## Amendment: supplied Wanted permission and collection preparation
 
 [ADR 0065](0065-wanted-autopilot-waits-for-a-previewed-collection-import.md)

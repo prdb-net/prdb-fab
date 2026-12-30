@@ -20,7 +20,7 @@ public sealed class ManualSearches(FabDbContext context, TimeProvider time)
 
         var video = await context.CatalogueVideos
             .Where(row => row.PrdbId == videoId)
-            .Select(row => new { row.Id, row.PrdbId, row.Title })
+            .Select(row => new { row.Id, row.PrdbId, row.Title, Site = row.Site!.Title })
             .SingleOrDefaultAsync(cancellationToken);
         if (video is null)
         {
@@ -50,11 +50,11 @@ public sealed class ManualSearches(FabDbContext context, TimeProvider time)
                 : "The selected Indexer does not exist or is disabled.");
         }
 
-        var query = WantedSearchTitle.Of(video.Title);
-        if (!WantedSearchTitle.IsSearchable(query))
+        var query = WantedSearchTitle.QueryFor(video.Title, video.Site);
+        if (query is null)
         {
             return new(ManualSearchStartOutcome.TitleNotSearchable, null,
-                "The Video title is too short to make a safe Indexer query.");
+                "The Video title is not distinctive enough to search for, even together with its Site.");
         }
 
         var now = time.GetUtcNow();

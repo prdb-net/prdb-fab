@@ -510,7 +510,7 @@ _Avoid_: Worker, Thread, Pool, Channel
 
 **Wanted Sweep**:
 The routine that searches the indexers for wanted videos directly, by their
-title, rather than waiting for them to appear among an indexer's newest
+title (joined by the site where the title alone is too thin), rather than waiting for them to appear among an indexer's newest
 releases. The only way an older video is ever found, since no indexer will order
 its results by when it was indexed. What it finds is identified like any other
 release: having been searched for is a reason to ask about a name, never an

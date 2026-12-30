@@ -457,6 +457,29 @@ public sealed partial class IdentificationCutTests
     }
 
     [Fact]
+    public async Task A_wanted_sweep_adds_the_site_to_a_one_word_title_and_skips_one_without_a_site()
+    {
+        var indexer = new EmptyIndexer("<?xml version=\"1.0\"?><rss><channel /></rss>");
+        await using var database = await TestDatabase.CreateAsync(also: services =>
+            services.AddHttpClient(FabTransports.Indexers).ConfigurePrimaryHttpMessageHandler(() => indexer));
+        await SeedIndexerAsync(database, IndexerId, dailyBudget: 1000, withWalkState: true);
+        await SeedWantedAsync(database, "Lonely", database.Time.GetUtcNow());
+        await SeedWantedAsync(database, "Siteless", database.Time.GetUtcNow());
+
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        var video = await context.CatalogueVideos.AsTracking()
+            .SingleAsync(row => row.Title == "Lonely", TestContext.Current.CancellationToken);
+        video.Site = new CatalogueSiteRow { PrdbId = Guid.NewGuid(), Title = "SomeSite" };
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        await scope.ServiceProvider.GetRequiredService<WantedSweepRoutine>()
+            .RunAsync(IndexerId.ToString("D"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("SomeSite Lonely", HttpUtility.ParseQueryString(Assert.Single(indexer.Requests).Query)["q"]);
+    }
+
+    [Fact]
     public async Task A_fruitless_wanted_sweep_records_its_attempt_for_fair_rotation()
     {
         var indexer = new EmptyIndexer("<?xml version=\"1.0\"?><rss><channel /></rss>");

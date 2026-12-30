@@ -63,15 +63,24 @@ public sealed class ReleaseDiscoveryTests
     }
 
     [Theory]
-    [InlineData("A Long Title", "A Long Title", true)]
-    [InlineData("Scene 3", "Scene 3", false)]
-    [InlineData("One", "One", false)]
-    public void A_wanted_search_title_is_for_the_indexers_tokeniser(
+    [InlineData("A Long Title", "Some Site", "A Long Title")]
+    [InlineData("It's: a -- Title!", null, "It s a Title")]
+    [InlineData("Scene 3", "SomeSite", "SomeSite Scene 3")]
+    [InlineData("One", "Some.Site", "Some Site One")]
+    public void A_search_adds_the_site_only_to_a_title_too_thin_to_stand_alone(
         string title,
-        string query,
-        bool searchable)
-    {
-        Assert.Equal(query, WantedSearchTitle.Of(title));
-        Assert.Equal(searchable, WantedSearchTitle.IsSearchable(query));
-    }
+        string? site,
+        string query) =>
+        Assert.Equal(query, WantedSearchTitle.QueryFor(title, site));
+
+    [Theory]
+    [InlineData("Scene 3", null)]
+    [InlineData("One", "")]
+    [InlineData("One", "123")]
+    [InlineData("3", "Some Site")]
+    [InlineData("...", "Some Site")]
+    [InlineData("somesite 3", "SomeSite")]
+    [InlineData("Site", "Some Site")]
+    public void A_title_that_brings_nothing_beyond_its_site_is_not_searched_for(string title, string? site) =>
+        Assert.Null(WantedSearchTitle.QueryFor(title, site));
 }
