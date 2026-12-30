@@ -286,7 +286,8 @@ waits for the ordinary schedule before Ranking or Download submission.
 The Wanted Sweep searches older Wanted Videos directly by title, which is why
 the two routines need separate shares of the same budget. Both write the same
 cache; neither identifies a Release by itself. prdb remains the only authority
-that assigns a Video.
+that assigns a Video. A title of one word, or a word and a number, is sent
+together with the Site name, by the Wanted Sweep and by Manual Search alike.
 
 The Releases view shows the last completion or failure of each Wanted Sweep,
 Screening, Backwards Screening and Release Identification routine. **Run now**

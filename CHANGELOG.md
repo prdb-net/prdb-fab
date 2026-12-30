@@ -19,6 +19,12 @@ before changing the tag — the backup file is deliberately not the whole of it.
 
 ## [Unreleased]
 
+### Changed
+
+- Videos whose title is a single word, or a word and a number, can now be
+  searched for. Manual Search and the Wanted Sweep add the Site name to
+  such a title; every other title is still searched for on its own.
+
 ## [0.29.0] - 2026-12-26
 
 Browse continuously and see which Videos are already in your Library, which

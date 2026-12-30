@@ -54,14 +54,14 @@ public sealed class WantedSweepRoutine(
                 from state in states.DefaultIfEmpty()
                 where state == null || state.LastSearchedAt <= retryBefore
                 orderby state.LastSearchedAt, wanted.Video!.ReleaseDate descending, wanted.Video!.PrdbId
-                select new DueWanted(wanted.VideoId, wanted.Video!.Title, state,
+                select new DueWanted(wanted.VideoId, wanted.Video!.Title, wanted.Video!.Site!.Title, state,
                     priority.Contains(wanted.VideoId)
                     && !context.LibraryEntries.Any(entry => entry.VideoId == wanted.Video!.PrdbId)
                     && !context.Downloads.Any(download => download.VideoId == wanted.Video!.PrdbId
                         && (download.State == Core.Acquisition.DownloadState.Outstanding || download.State == Core.Acquisition.DownloadState.Completed))))
             .ToListAsync(cancellationToken);
-        var searchable = ordered.Select(wanted => wanted with { Query = WantedSearchTitle.Of(wanted.Title) })
-            .Where(wanted => WantedSearchTitle.IsSearchable(wanted.Query)).ToArray();
+        var searchable = ordered.Select(wanted => wanted with { Query = WantedSearchTitle.QueryFor(wanted.Title, wanted.Site) })
+            .Where(wanted => wanted.Query is not null).ToArray();
         // Reserve one of the five queries for other Wanted intent. Null/oldest
         // attempt first makes empty answers rotate through both groups fairly.
         var due = searchable.Where(row => row.Priority).Take(VideosPerRun - 1)
@@ -139,7 +139,8 @@ public sealed class WantedSweepRoutine(
     private sealed record DueWanted(
         long VideoId,
         string Title,
+        string? Site,
         WantedVideoSweepStateRow? State,
         bool Priority,
-        string Query = "");
+        string? Query = null);
 }

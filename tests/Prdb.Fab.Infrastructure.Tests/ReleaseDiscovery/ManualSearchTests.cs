@@ -72,6 +72,31 @@ public sealed class ManualSearchTests
         Assert.Equal(1, view.Results.Awaiting);
     }
 
+    [Theory]
+    [InlineData("SomeSite", ManualSearchStartOutcome.Started, "SomeSite Lonely")]
+    [InlineData(null, ManualSearchStartOutcome.TitleNotSearchable, null)]
+    public async Task A_one_word_title_is_searched_for_together_with_its_site(
+        string? site,
+        ManualSearchStartOutcome outcome,
+        string? query)
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var seeded = await SeedAsync(database);
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        var video = await context.CatalogueVideos.AsTracking().SingleAsync(TestContext.Current.CancellationToken);
+        video.Title = "Lonely";
+        video.Site = site is null ? null : new CatalogueSiteRow { PrdbId = Guid.NewGuid(), Title = site };
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var verdict = await scope.ServiceProvider.GetRequiredService<ManualSearches>()
+            .StartAsync(seeded.VideoPrdbId, null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(outcome, verdict.Outcome);
+        Assert.Equal(query, await context.ManualSearches.Select(row => row.Query)
+            .SingleOrDefaultAsync(TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task A_second_request_reuses_the_active_search()
     {

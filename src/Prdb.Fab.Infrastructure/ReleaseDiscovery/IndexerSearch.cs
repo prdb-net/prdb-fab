@@ -79,8 +79,10 @@ public sealed class IndexerSearch(FabDbContext context, NewznabGateway gateway, 
         var now = time.GetUtcNow();
         var today = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
         var currentDay = state.QueryDay == today;
-        var titles = await context.WantedVideos.Select(row => row.Video!.Title).ToListAsync(cancellationToken);
-        var wanted = titles.Select(WantedSearchTitle.Of).Count(WantedSearchTitle.IsSearchable);
+        var titles = await context.WantedVideos
+            .Select(row => new { row.Video!.Title, Site = row.Video.Site!.Title })
+            .ToListAsync(cancellationToken);
+        var wanted = titles.Count(row => WantedSearchTitle.QueryFor(row.Title, row.Site) is not null);
         // A Manual Search is a bounded, durable request; unfinished pairs are
         // included even if the user made them after historical work started.
         var manual = await context.ManualSearchIndexers.CountAsync(row => row.IndexerId == indexerId
