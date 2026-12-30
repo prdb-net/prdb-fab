@@ -286,12 +286,20 @@ public sealed class PreviewGenerationTests
     /// <summary>
     /// The transient store is bounded by a count, and the stop is a Brake: the
     /// backlog of pairs waiting for their own uploads drains before another is
-    /// made.
+    /// made. A paused request's pairs are not part of it, because nothing sends
+    /// them until somebody resumes.
     /// </summary>
-    [Fact]
-    public async Task Generation_stops_while_the_contract_s_pairs_are_waiting()
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(PreviewBackfillState.Running, false)]
+    [InlineData(PreviewBackfillState.Finished, false)]
+    [InlineData(PreviewBackfillState.Paused, true)]
+    public async Task Generation_stops_while_the_contract_s_pairs_are_waiting(
+        PreviewBackfillState? request,
+        bool generates)
     {
-        var ffmpeg = new FakeSpriteSheetProcess(Jpeg(1600, 900));
+        var plan = SpriteSheetPlan.For(TimeSpan.FromSeconds(Runtime));
+        var ffmpeg = new FakeSpriteSheetProcess(Jpeg(plan.Width, plan.Height));
 
         await using var database = await CreateAsync(ffmpeg);
         await GiveAsync(database);
@@ -299,6 +307,20 @@ public sealed class PreviewGenerationTests
         await using (var scope = database.Scope())
         {
             var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            Guid? requestId = request is null ? null : Guid.NewGuid();
+
+            if (request is { } state)
+            {
+                context.PreviewBackfills.Add(new PreviewBackfillRow
+                {
+                    Id = requestId!.Value,
+                    UserHash = UserHash,
+                    State = state,
+                    Selected = PreviewPublicationContract.MostWaiting,
+                    TakenUp = PreviewPublicationContract.MostWaiting,
+                    RequestedAt = database.Time.GetUtcNow(),
+                });
+            }
 
             for (var index = 0; index < PreviewPublicationContract.MostWaiting; index++)
             {
@@ -311,6 +333,7 @@ public sealed class PreviewGenerationTests
                     UserHash = UserHash,
                     OutputVersion = PreviewPublicationContract.OutputVersion,
                     State = PreviewPublicationState.Ready,
+                    BackfillId = requestId,
                     IntendedAt = database.Time.GetUtcNow(),
                     GeneratedAt = database.Time.GetUtcNow(),
                 });
@@ -319,10 +342,12 @@ public sealed class PreviewGenerationTests
             await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        Assert.Equal(RunResult.NothingToDo, await RunAsync(database));
+        await RunAsync(database);
 
-        Assert.Equal(PreviewPublicationState.Intended, (await RowAsync(database)).State);
-        Assert.Equal(0, ffmpeg.Runs);
+        Assert.Equal(
+            generates ? PreviewPublicationState.Ready : PreviewPublicationState.Intended,
+            (await RowAsync(database)).State);
+        Assert.Equal(generates ? 1 : 0, ffmpeg.Runs);
     }
 
     /// <summary>

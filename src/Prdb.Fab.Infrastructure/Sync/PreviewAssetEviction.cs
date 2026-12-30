@@ -33,10 +33,20 @@ namespace Prdb.Fab.Infrastructure.Sync;
 public sealed class PreviewAssetEviction(
     FabDbContext context,
     PreviewAssetStore store,
+    TimeProvider time,
     ILogger<PreviewAssetEviction> logger)
 {
     /// <summary>How many files one question about the database covers.</summary>
     public const int ABatch = 500;
+
+    /// <summary>
+    /// How old a half-written file is before its writer is taken to be gone.
+    /// </summary>
+    /// <remarks>
+    /// An age rather than every one of them, because a page request may be
+    /// writing one while the sweep runs.
+    /// </remarks>
+    private static readonly TimeSpan AnAbandonedPart = TimeSpan.FromHours(1);
 
     /// <summary>
     /// Takes the cache back under <paramref name="ceiling"/> and drops whatever
@@ -46,6 +56,10 @@ public sealed class PreviewAssetEviction(
         long ceiling = UserPreviewContract.CacheBytes,
         CancellationToken cancellationToken = default)
     {
+        // Before the return below, because a write that was killed may have
+        // left the only file there is.
+        store.SweepParts(time.GetUtcNow() - AnAbandonedPart);
+
         var onDisk = new Dictionary<(Guid PreviewId, string Version), long>();
 
         foreach (var file in store.Held())
@@ -84,7 +98,7 @@ public sealed class PreviewAssetEviction(
         {
             logger.LogInformation(
                 "The user preview cache dropped {Removed} asset(s) and {Orphans} nothing claimed, "
-                + "leaving {Held} byte(s) of a {Ceiling}.",
+                + "from {Held} byte(s) held against a ceiling of {Ceiling}.",
                 removed,
                 orphans.Count,
                 held,

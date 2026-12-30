@@ -156,9 +156,10 @@ function DownloadList({
     mutationFn: (preview: DownloadSelectionPreview) =>
       stopFollowing(preview.downloads.map((download) => download.id)),
     onError: () => setConfirming(null),
-    onSuccess: () => {
+    onSuccess: (answer) => {
       setConfirming(null)
-      setChecked(new Set())
+      // A refusal stopped nothing, so what was ticked is still to be done.
+      if (answer.outcome === 'Stopped') setChecked(new Set())
       void queryClient.invalidateQueries({ queryKey: ['downloads'] })
       void queryClient.invalidateQueries({ queryKey: ['releases'] })
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
@@ -176,7 +177,10 @@ function DownloadList({
     ? 'This could not be done. Nothing was changed; try again.'
     : ask.isError
       ? 'The selection could not be checked. Try again.'
-      : ask.data && ask.data.outcome !== 'Ready' ? ask.data.detail : null
+      : ask.data && ask.data.outcome !== 'Ready'
+        ? ask.data.detail
+        // The selection can change while the dialog is open.
+        : action.data && action.data.outcome !== 'Stopped' ? action.data.detail : null
   // Said where it was asked: the detail is the whole page on a phone.
   const note = problem && <p className={styles.selectionNote} role="alert">{problem}</p>
   const stop = (ids: string[], from: 'list' | 'detail') => {

@@ -22,6 +22,8 @@ public sealed class IndexerRecentWindowRoutine(FabDbContext context, IndexerSear
     public async Task<RunResult> RunAsync(string? target, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(target, out var indexerId)) return RunResult.NothingToDo;
+        // Its row outlives being switched off, so a due turn has to look.
+        if (!await context.Indexers.AnyAsync(row => row.Id == indexerId && row.Enabled, cancellationToken)) return RunResult.NothingToDo;
         var legacy = await context.IndexerWalkStates.AsTracking().SingleOrDefaultAsync(row => row.IndexerId == indexerId, cancellationToken);
         if (legacy is null || DiscoveryState.DeserialiseNames(legacy.MissingCategoryNames).Count > 0) return RunResult.NothingToDo;
         var now = time.GetUtcNow();

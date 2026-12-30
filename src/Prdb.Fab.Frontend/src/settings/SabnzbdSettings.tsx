@@ -16,7 +16,10 @@ export function SabnzbdSettings() {
   const [editing, setEditing] = useState(false)
   const check = useMutation({
     mutationFn: () => saveSabnzbd({ url: connections.data!.sabnzbdUrl!, apiKey: '', category: connections.data!.sabnzbdCategory!, downloadDirectory: connections.data!.downloadDirectory! }),
-    onSuccess: () => queries.invalidateQueries({ queryKey: connectionsKey }),
+    onSuccess: () => {
+      void queries.invalidateQueries({ queryKey: ['status'] })
+      return queries.invalidateQueries({ queryKey: connectionsKey })
+    },
   })
   return <SettingsPage title="SABnzbd" lede="Download Releases and collect the completed files.">
     <Loaded query={connections} of="the SABnzbd connection">{held => <>

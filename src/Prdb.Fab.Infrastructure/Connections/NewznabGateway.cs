@@ -68,6 +68,14 @@ public sealed partial class NewznabGateway(
         }
 
         var read = await ReadAsync(address!, apiKey, "t=caps", cancellationToken);
+
+        // A maintenance page can be well-formed XML. Read as an empty tree it
+        // would mark every configured category missing until the next caps read.
+        if (read.Refusal is null && read.Document?.Root?.Name.LocalName is not "caps")
+        {
+            return new(IndexerConnectionOutcome.NotAnIndexer, null, []);
+        }
+
         return new(read.Refusal, read.Said, read.Refusal is null ? CategoriesIn(read.Document) : []);
     }
 
@@ -91,6 +99,13 @@ public sealed partial class NewznabGateway(
         if (read.Refusal is { } refusal)
         {
             return NewznabSearchRead.Refusing(refusal, read.Said, read.RetryAfter);
+        }
+
+        // An empty page is evidence that nothing was there, so only a Newznab
+        // answer may be one.
+        if (read.Document?.Root?.Name.LocalName is not "rss")
+        {
+            return NewznabSearchRead.Refusing(IndexerConnectionOutcome.NotAnIndexer);
         }
 
         var items = new List<NewznabRelease>();
@@ -134,15 +149,21 @@ public sealed partial class NewznabGateway(
             return NewznabNzbRead.Refusing(IndexerConnectionOutcome.NotAnIndexer);
         }
 
+        // The client's own timeout ends with the headers. A large NZB on a slow
+        // line is not a fault, so this bounds the silence between reads rather
+        // than the whole transfer.
+        using var silence = new CancellationTokenSource(FabTransports.IndexerTimeout, time);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, silence.Token);
+
         HttpResponseMessage response;
         try
         {
             response = await clients.CreateClient(FabTransports.Indexers).GetAsync(
                 address,
                 HttpCompletionOption.ResponseHeadersRead,
-                cancellationToken);
+                limit.Token);
         }
-        catch (Exception unreachable) when (unreachable is HttpRequestException or TaskCanceledException
+        catch (Exception unreachable) when (unreachable is HttpRequestException or OperationCanceledException
                                             && !cancellationToken.IsCancellationRequested)
         {
             logger.LogInformation(
@@ -171,7 +192,11 @@ public sealed partial class NewznabGateway(
 
             try
             {
-                var bytes = await BoundedAsync(response, IndexerAnswerCeiling.AnNzb, cancellationToken);
+                var bytes = await BoundedAsync(
+                    response,
+                    IndexerAnswerCeiling.AnNzb,
+                    limit.Token,
+                    progressed: () => silence.CancelAfter(FabTransports.IndexerTimeout));
 
                 if (bytes is null)
                 {
@@ -183,11 +208,20 @@ public sealed partial class NewznabGateway(
                     return NewznabNzbRead.Refusing(IndexerConnectionOutcome.NotAnIndexer);
                 }
 
+                if (AccountRefusalIn(bytes, (int)response.StatusCode) is { } refusal)
+                {
+                    logger.LogInformation(
+                        "The indexer at {Host} answered an NZB request with an error, read as {Outcome}.",
+                        address!.Host,
+                        refusal);
+                    return NewznabNzbRead.Refusing(refusal);
+                }
+
                 return bytes.Length == 0
                     ? NewznabNzbRead.Refusing(IndexerConnectionOutcome.NotAnIndexer)
                     : new(null, bytes);
             }
-            catch (Exception unreadable) when (unreadable is HttpRequestException or IOException or TaskCanceledException
+            catch (Exception unreadable) when (unreadable is HttpRequestException or IOException or OperationCanceledException
                                                && !cancellationToken.IsCancellationRequested)
             {
                 logger.LogInformation(
@@ -196,6 +230,44 @@ public sealed partial class NewznabGateway(
                     unreadable.GetType().Name);
                 return NewznabNzbRead.Refusing(IndexerConnectionOutcome.NotRightNow);
             }
+        }
+    }
+
+    /// <summary>
+    /// The wrong key or spent limit an indexer reported in place of an NZB, or
+    /// null where the bytes are anything else.
+    /// </summary>
+    /// <remarks>
+    /// Both are ADR 0016's installation conditions and must not consume a
+    /// Release. Every other error, <em>no such item</em> above all, is about
+    /// this Release: it still goes on to be rejected and consumed, because
+    /// refusing it here would have the same Release asked for forever.
+    /// </remarks>
+    private static IndexerConnectionOutcome? AccountRefusalIn(byte[] bytes, int status)
+    {
+        try
+        {
+            using var body = new MemoryStream(bytes);
+            using var reader = XmlReader.Create(body, new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore });
+
+            // Only the root is read. An NZB stays opaque to this tool.
+            if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != "error")
+            {
+                return null;
+            }
+
+            var code = int.TryParse(reader.GetAttribute("code"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)
+                ? number
+                : (int?)null;
+            var outcome = IndexerConnection.ForError(status, code, reader.GetAttribute("description"));
+
+            return outcome is IndexerConnectionOutcome.WrongKey or IndexerConnectionOutcome.LimitReached
+                ? outcome
+                : null;
+        }
+        catch (XmlException)
+        {
+            return null;
         }
     }
 
@@ -243,11 +315,20 @@ public sealed partial class NewznabGateway(
         var request = With(address, $"{query}&apikey={Uri.EscapeDataString(apiKey ?? string.Empty)}");
         HttpResponseMessage response;
 
+        // Only the headers are awaited, so that the ceiling below meets the body
+        // before it is buffered. The client's timeout ends with them, and this
+        // one covers the whole exchange in its place.
+        using var timeout = new CancellationTokenSource(FabTransports.IndexerTimeout, time);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+
         try
         {
-            response = await clients.CreateClient(FabTransports.Indexers).GetAsync(request, cancellationToken);
+            response = await clients.CreateClient(FabTransports.Indexers).GetAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                limit.Token);
         }
-        catch (Exception unreachable) when (unreachable is HttpRequestException or TaskCanceledException
+        catch (Exception unreachable) when (unreachable is HttpRequestException or OperationCanceledException
                                             && !cancellationToken.IsCancellationRequested)
         {
             logger.LogInformation("The indexer at {Host} did not answer: {Reason}.", address.Host, unreachable.GetType().Name);
@@ -262,7 +343,7 @@ public sealed partial class NewznabGateway(
 
             try
             {
-                var bytes = await BoundedAsync(response, IndexerAnswerCeiling.ADocument, cancellationToken);
+                var bytes = await BoundedAsync(response, IndexerAnswerCeiling.ADocument, limit.Token);
 
                 if (bytes is null)
                 {
@@ -275,9 +356,11 @@ public sealed partial class NewznabGateway(
                         IndexerConnectionOutcome.NotAnIndexer, retryAfter: retryAfter);
                 }
 
-                body = Text(response, bytes);
+                // ReadAsStringAsync drops a byte order mark; the XML reader
+                // refuses text that still starts with one.
+                body = Text(response, bytes).TrimStart('\uFEFF');
             }
-            catch (Exception unreadable) when (unreadable is HttpRequestException or IOException or TaskCanceledException
+            catch (Exception unreadable) when (unreadable is HttpRequestException or IOException or OperationCanceledException
                                                && !cancellationToken.IsCancellationRequested)
             {
                 logger.LogInformation(
@@ -338,7 +421,8 @@ public sealed partial class NewznabGateway(
     private static async Task<byte[]?> BoundedAsync(
         HttpResponseMessage response,
         long ceiling,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action? progressed = null)
     {
         if (response.Content.Headers.ContentLength is { } announced && announced > ceiling)
         {
@@ -365,6 +449,7 @@ public sealed partial class NewznabGateway(
                 return null;
             }
 
+            progressed?.Invoke();
             kept.Write(buffer, 0, read);
         }
     }

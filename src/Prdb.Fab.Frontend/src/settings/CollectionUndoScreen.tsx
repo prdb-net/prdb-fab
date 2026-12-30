@@ -23,10 +23,13 @@ export function CollectionUndoScreen() {
   const request = useMutation({
     mutationFn: () => requestCollectionUndo(confirm!.revision, confirm!.evidence, confirm!.ids, confirm!.all),
     onSuccess: () => { setConfirm(null); refresh() },
+    // The refusal is on the page, which the dialog covers.
+    onError: () => setConfirm(null),
   })
   const continueWork = useMutation({
     mutationFn: () => resumeCollectionUndo(resume!),
     onSuccess: () => { setResume(null); refresh() },
+    onError: () => setResume(null),
   })
   const held = preview.data
   const usable = held?.phase === 'Ready' || held?.phase === 'UndoComplete'

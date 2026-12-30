@@ -21,12 +21,13 @@ namespace Prdb.Fab.Infrastructure.Sync;
 /// over the ones it looks at, and it stops as soon as enough has been freed.
 /// </para>
 /// <para>
-/// One window per pass, which is the same shape <c>ChangeFeedRoutine</c> has
-/// and for the same reason: a bounded run yields, and being behind is answered
-/// by coming round again rather than by not stopping. So the number of rows
-/// read is <see cref="AWindow"/> whatever the catalogue has grown to, and a
-/// catalogue far over its ceiling comes down over several passes rather than in
-/// one that holds the lane.
+/// At most <see cref="AWindow"/> rows go per pass, which is the same shape
+/// <c>ChangeFeedRoutine</c> has and for the same reason: a bounded run yields,
+/// and being behind is answered by coming round again rather than by not
+/// stopping. A catalogue far over its ceiling comes down over several passes
+/// rather than in one that holds the lane. The walk takes another window only
+/// where pinned rows kept the last one from freeing enough: they stay at the
+/// front for good, so stopping there would be stopping for good.
 /// </para>
 /// <para>
 /// First-seen order is the ascending surrogate id. ADR 0033 spends no timestamp
@@ -47,11 +48,12 @@ public sealed class CatalogueEviction(
     ILogger<CatalogueEviction> logger)
 {
     /// <summary>
-    /// How many rows one pass looks at, oldest first.
+    /// How many rows are looked at together, oldest first, and the most one
+    /// pass removes.
     /// </summary>
     /// <remarks>
-    /// Five hundred, which is what a pass costs at its most expensive: one
-    /// count, one anti-join over five hundred rows, one delete. The ceiling is
+    /// Five hundred, which is what a pass ordinarily costs: one count, one
+    /// anti-join over five hundred rows, one delete. The ceiling is
     /// a hundred times that, so a catalogue arriving far over it is brought
     /// down by repeated passes — and the routine that turns this is due again
     /// as soon as the work set is not empty (ADR 0032).
@@ -59,8 +61,8 @@ public sealed class CatalogueEviction(
     public const int AWindow = 500;
 
     /// <summary>
-    /// Takes the catalogue back towards <paramref name="ceiling"/>, as far as
-    /// one window reaches.
+    /// Takes the catalogue back towards <paramref name="ceiling"/>, by one
+    /// window's worth of rows at most.
     /// </summary>
     /// <remarks>
     /// Deleting the video row takes its pre-names, its credits and its image
@@ -82,31 +84,44 @@ public sealed class CatalogueEviction(
             return new Eviction(held, Removed: 0, Examined: 0);
         }
 
-        // The old rows this pass looks at, and the only rows it looks at. The count
-        // is not measured afterwards: it is the LIMIT in the query below, so
-        // what is reported is what was asked for.
-        var examined = Math.Min(AWindow, held);
-
         var recentSince = RecentWindow.BeginsAt(time.GetUtcNow());
-        var window = context.CatalogueVideos
-            .Where(row => row.CreatedAtUtc < recentSince)
-            .OrderBy(row => row.Id)
-            .Take(AWindow);
+        var enough = Math.Min(over, AWindow);
+        var evictable = new List<long>();
+        var examined = 0;
+        var after = long.MinValue;
 
-        var evictable = await pins.Unpinned(window)
-            .OrderBy(row => row.Id)
-            .Select(row => row.Id)
-            .Take(over)
-            .ToListAsync(cancellationToken);
+        while (evictable.Count < enough)
+        {
+            var window = await context.CatalogueVideos
+                .Where(row => row.CreatedAtUtc < recentSince && row.Id > after)
+                .OrderBy(row => row.Id)
+                .Select(row => row.Id)
+                .Take(AWindow)
+                .ToListAsync(cancellationToken);
+
+            if (window.Count == 0)
+            {
+                break;
+            }
+
+            examined += window.Count;
+            after = window[^1];
+
+            evictable.AddRange(await pins.Unpinned(context.CatalogueVideos.Where(row => window.Contains(row.Id)))
+                .OrderBy(row => row.Id)
+                .Select(row => row.Id)
+                .Take(enough - evictable.Count)
+                .ToListAsync(cancellationToken));
+        }
 
         if (evictable.Count == 0)
         {
-            // Everything available to this pass is recent or pinned. Not a
+            // Everything the catalogue holds is recent or pinned. Not a
             // failure: the Recent Window and the rows something local points
             // at are both stronger obligations than the count ceiling.
             logger.LogWarning(
                 "The catalogue holds {Held} video(s), {Over} over its ceiling of {Ceiling}, and the "
-                + "oldest {Examined} candidates are protected.",
+                + "{Examined} older than the Recent Window are all pinned.",
                 held,
                 over,
                 ceiling,
@@ -135,8 +150,9 @@ public sealed class CatalogueEviction(
 /// <param name="Held">How many catalogue videos there were before it ran.</param>
 /// <param name="Removed">How many it dropped.</param>
 /// <param name="Examined">
-/// How many rows it looked at. Bounded by <see cref="CatalogueEviction.AWindow"/>
-/// whatever <paramref name="Held"/> is, which is the whole of ADR 0033's answer
-/// to the objection that a query cannot replace a column.
+/// How many rows it looked at. One <see cref="CatalogueEviction.AWindow"/>
+/// whatever <paramref name="Held"/> is, unless pinned rows made it walk past
+/// the first, which is the whole of ADR 0033's answer to the objection that a
+/// query cannot replace a column.
 /// </param>
 public sealed record Eviction(int Held, int Removed, int Examined);

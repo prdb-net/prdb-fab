@@ -182,6 +182,9 @@ public sealed class UserPreviewWrites(FabDbContext context, TimeProvider time)
         var withdrawn = deletedEvent || dto.IsDeleted == true || string.IsNullOrWhiteSpace(dto.Url);
         // An undated live answer cannot prove it is newer than a withdrawal.
         var stamp = dto.UpdatedAtUtc ?? (row?.UpdatedAtUtc ?? time.GetUtcNow());
+
+        // Older than what is held. See the class remarks: this is the whole of
+        // what makes the snapshot and the feed safe to run at once.
         if (row is not null && (stamp < row.UpdatedAtUtc
             || (stamp == row.UpdatedAtUtc && row.Deleted && !withdrawn)))
         {
@@ -220,12 +223,6 @@ public sealed class UserPreviewWrites(FabDbContext context, TimeProvider time)
 
             context.UserPreviews.Add(row);
             held[id] = row;
-        }
-        else if (stamp < row.UpdatedAtUtc)
-        {
-            // Older than what is held. See the class remarks: this is the whole
-            // of what makes the snapshot and the feed safe to run at once.
-            return false;
         }
 
         // The pair is one asset. A URL or a geometry that has moved is a

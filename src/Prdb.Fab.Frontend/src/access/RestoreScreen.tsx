@@ -57,6 +57,9 @@ export function RestoreScreen({ onBack }: { onBack: () => void }) {
   async function take(file: File) {
     setUnreadable(null)
     setVerdict(null)
+    // A file that cannot be read must not leave the one before it in place.
+    setDocument(null)
+    setFileName(null)
 
     try {
       const text = await file.text()
@@ -115,6 +118,8 @@ export function RestoreScreen({ onBack }: { onBack: () => void }) {
           className={styles.field}
           type="file"
           accept="application/json,.json"
+          // The answer shown has to be about the file that is restored next.
+          disabled={send.isPending}
           onChange={(event) => {
             const file = event.target.files?.[0]
 

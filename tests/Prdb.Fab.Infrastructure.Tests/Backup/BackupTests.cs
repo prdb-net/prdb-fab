@@ -1,6 +1,9 @@
+using System.Data.Common;
 using System.Text.Json;
 
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -312,6 +315,40 @@ public sealed class BackupTests
         Assert.DoesNotContain("A Cached Release", written, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// ADR 0009: nothing has to be quiesced for an export, which is only true
+    /// while its transaction is a reader's. What is written meanwhile is not in
+    /// the document either, because the document is one view.
+    /// </summary>
+    [Fact]
+    public async Task A_write_during_the_export_is_neither_blocked_nor_in_it()
+    {
+        var interleave = new AfterInstallationRead();
+        await using var database = await TestDatabase.CreateAsync(also: services =>
+            services.AddDbContext<FabDbContext>(options => options.AddInterceptors(interleave)));
+        await APopulatedInstallation.SeedAsync(database);
+        var written = 0;
+
+        interleave.Next = async () =>
+        {
+            await using var connection = new SqliteConnection(
+                new SqliteConnectionStringBuilder(database.Location.ConnectionString)
+                {
+                    DefaultTimeout = 1,
+                    Pooling = false,
+                }.ConnectionString);
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE indexer SET name = 'Renamed meanwhile'";
+            written = await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        };
+
+        var document = await ReadAsync(database);
+
+        Assert.Equal(1, written);
+        Assert.Equal("An Indexer", Assert.Single(document.Indexers).Name);
+    }
+
     private static async Task<BackupDocument> ReadAsync(TestDatabase database)
     {
         await using var scope = database.Scope();
@@ -347,4 +384,24 @@ public sealed class BackupTests
         return context.Model;
     }
 
+    /// <summary>Runs something once the export has taken its snapshot.</summary>
+    private sealed class AfterInstallationRead : DbCommandInterceptor
+    {
+        public Func<Task>? Next { get; set; }
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command,
+            CommandExecutedEventData eventData,
+            DbDataReader result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Next is { } next && command.CommandText.Contains("FROM \"installation\"", StringComparison.Ordinal))
+            {
+                Next = null;
+                await next();
+            }
+
+            return result;
+        }
+    }
 }

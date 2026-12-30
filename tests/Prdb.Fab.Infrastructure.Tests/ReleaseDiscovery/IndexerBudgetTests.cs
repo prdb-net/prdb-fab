@@ -40,6 +40,44 @@ public sealed partial class IndexerWalkTests
     }
 
     [Fact]
+    public async Task Only_a_spent_budget_waits_for_midnight_and_a_reserved_one_is_asked_again_after_the_next_head_poll()
+    {
+        var remote = new PagingIndexer(_ => Feed(0, 0));
+        await using var database = await DatabaseAsync(remote);
+        await SeedAsync(database);
+        var now = database.Time.GetUtcNow();
+        var today = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
+
+        async Task<TimeSpan?> WaitAsync(IndexerQueryPurpose purpose)
+        {
+            await using var scope = database.Scope();
+            return (await scope.ServiceProvider.GetRequiredService<IndexerSearch>().PageAsync(IndexerId, 0, null,
+                purpose, null, TestContext.Current.CancellationToken)).DeferredFor;
+        }
+
+        await using (var seed = database.Scope())
+        {
+            var context = seed.ServiceProvider.GetRequiredService<FabDbContext>();
+            await context.Indexers.ExecuteUpdateAsync(
+                u => u.SetProperty(i => i.DailyQueryBudget, 300), TestContext.Current.CancellationToken);
+            await context.IndexerWalkStates.ExecuteUpdateAsync(
+                u => u.SetProperty(s => s.HeadPagesPerPoll, 10).SetProperty(s => s.QueryDay, today), TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(TimeSpan.FromMinutes(15), await WaitAsync(IndexerQueryPurpose.WantedSweep));
+        Assert.Equal(TimeSpan.FromMinutes(15), await WaitAsync(IndexerQueryPurpose.ManualSearch));
+        Assert.Equal(TimeSpan.FromMinutes(15), await WaitAsync(IndexerQueryPurpose.MinimumWindow));
+        Assert.Equal(today.AddDays(1) - now, await WaitAsync(IndexerQueryPurpose.OptionalHistory));
+
+        await using (var spend = database.Scope())
+            await spend.ServiceProvider.GetRequiredService<FabDbContext>().IndexerWalkStates.ExecuteUpdateAsync(
+                u => u.SetProperty(s => s.QueriesSpentToday, 300), TestContext.Current.CancellationToken);
+
+        Assert.Equal(today.AddDays(1) - now, await WaitAsync(IndexerQueryPurpose.WantedSweep));
+        Assert.Empty(remote.Requests);
+    }
+
+    [Fact]
     public async Task Concurrent_lanes_do_not_overspend_and_midnight_resets_all_purpose_counters()
     {
         var remote = new PagingIndexer(_ => Feed(0, 0));

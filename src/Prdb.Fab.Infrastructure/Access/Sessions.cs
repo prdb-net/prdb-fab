@@ -22,6 +22,12 @@ public sealed class Sessions(FabDbContext context, TimeProvider time)
     private const int TokenBytes = 32;
 
     /// <summary>
+    /// Whether authenticating this request moved the session's expiry, so that
+    /// the cookie has to follow it.
+    /// </summary>
+    public bool Extended { get; private set; }
+
+    /// <summary>
     /// A new session, and the token the cookie carries. The token is returned
     /// once and never stored, so nothing can hand it back out afterwards.
     /// </summary>
@@ -88,6 +94,7 @@ public sealed class Sessions(FabDbContext context, TimeProvider time)
             session.ExpiresAt = SessionLifetime.ExpiresAt(now);
             context.Sessions.Update(session);
             await context.SaveChangesAsync(cancellationToken);
+            Extended = true;
         }
 
         return session;

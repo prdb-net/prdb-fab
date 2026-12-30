@@ -53,6 +53,8 @@ export function OnboardingScreen() {
   const move = useMutation({
     mutationFn: ({ act, step }: { act: 'take' | 'skip'; step: OnboardingStep }) =>
       act === 'take' ? takeOnboardingStep(step) : skipOnboardingStep(step),
+    // Every step is this one screen, so an old failure would follow along.
+    onMutate: () => setFailure(null),
     onSuccess: async (answer) => {
       setVerdict(answer)
       setAsking(false)

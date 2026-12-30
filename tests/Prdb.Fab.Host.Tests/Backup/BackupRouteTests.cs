@@ -3,6 +3,10 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 
+using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+
 using Prdb.Fab.Core.Backup;
 
 using Xunit;
@@ -178,6 +182,23 @@ public sealed class BackupRouteTests
 
             Assert.Equal("SignedIn", answer?.Outcome);
         }
+    }
+
+    /// <summary>
+    /// A Backup grows with the Library, so the route that takes one back cannot
+    /// keep Kestrel's 30 MB default. The metadata is what is asserted, because
+    /// the test server has no Kestrel to enforce it.
+    /// </summary>
+    [Fact]
+    public void A_backup_larger_than_the_default_request_can_be_restored()
+    {
+        using var application = new FabApplication();
+
+        var restore = Assert.Single(
+            application.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>(),
+            endpoint => endpoint.RoutePattern.RawText == "/api/backup/restore");
+
+        Assert.True(restore.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize >= 256L * 1024 * 1024);
     }
 
     private sealed record Verdict(string Outcome);

@@ -198,7 +198,17 @@ public sealed class RestoreTests : IDisposable
         await using var scope = target.Scope();
         var restores = scope.ServiceProvider.GetRequiredService<Restores>();
 
-        foreach (var text in new[] { "", "not json at all", "{}", "[1, 2, 3]", "{\"formatVersion\": \"one\"}" })
+        foreach (var text in new[]
+        {
+            "",
+            "not json at all",
+            "{}",
+            "[1, 2, 3]",
+            "{\"formatVersion\": \"one\"}",
+            "{\"formatVersion\": 7}",
+            "{\"formatVersion\": 7.5}",
+            "{\"formatVersion\": 99999999999}",
+        })
         {
             var act = await restores.ApplyAsync(
                 text, new RestoreRoots(library, downloads), TestContext.Current.CancellationToken);

@@ -60,8 +60,11 @@ public sealed class FilingRoutine(
 
         if (arrival.Reason == ArrivingFileReason.Duplicate)
         {
-            await ReplaceAsync(arrival, cancellationToken);
-            logger.LogInformation("Replaced one filed Video File from the Review Queue.");
+            if (await ReplaceAsync(arrival, cancellationToken))
+            {
+                logger.LogInformation("Replaced one filed Video File from the Review Queue.");
+            }
+
             return RunResult.Handled(1);
         }
 
@@ -94,7 +97,8 @@ public sealed class FilingRoutine(
         }
     }
 
-    private async Task ReplaceAsync(
+    /// <returns>False where there was nothing left to replace and the file went back to ordinary Filing.</returns>
+    private async Task<bool> ReplaceAsync(
         ArrivingFileRow arrival,
         CancellationToken cancellationToken)
     {
@@ -106,12 +110,34 @@ public sealed class FilingRoutine(
             ?? throw new InvalidOperationException("A replacement has no intended path.");
         var displaced = await context.VideoFiles
             .AsTracking()
-            .SingleAsync(
+            .SingleOrDefaultAsync(
                 row => row.LibraryEntryVideoId == videoId && row.QualityLabel == quality,
                 cancellationToken);
         var entry = await context.LibraryEntries
             .AsNoTracking()
-            .SingleAsync(row => row.VideoId == videoId, cancellationToken);
+            .SingleOrDefaultAsync(row => row.VideoId == videoId, cancellationToken);
+        if (displaced is null || entry is null)
+        {
+            // The filed copy left the Library while this waited, so there is
+            // nothing to replace and the newcomer is filed like any other
+            // (ADR 0017). An interrupted replacement may already have put it at
+            // its path; that row stays Filing, so the ordinary recovery
+            // finishes it there rather than filing a second copy.
+            var placed = File.Exists(intended)
+                && mover.Matches(intended, arrival.SizeBytes, arrival.OsHash)
+                && (!File.Exists(arrival.SourcePath)
+                    || await mover.SameBytesAsync(arrival.SourcePath, intended, cancellationToken));
+            arrival.Reason = null;
+            if (!placed)
+            {
+                arrival.State = ArrivingFileState.AwaitingFiling;
+                arrival.IntendedPath = null;
+            }
+
+            await context.SaveChangesAsync(cancellationToken);
+            return false;
+        }
+
         if (!string.Equals(
                 Path.GetDirectoryName(intended),
                 entry.EntryDirectory,
@@ -197,8 +223,17 @@ public sealed class FilingRoutine(
             Reason = "Review Queue: Replace",
             At = now,
         });
+        // Both rows are about the bytes that were just displaced. The next
+        // verification pass answers for the new ones.
+        context.LibraryVerifications.RemoveRange(await context.LibraryVerifications
+            .Where(row => row.VideoFileId == displaced.Id)
+            .ToListAsync(cancellationToken));
+        context.IdentificationFlags.RemoveRange(await context.IdentificationFlags
+            .Where(row => row.VideoFileId == displaced.Id)
+            .ToListAsync(cancellationToken));
         context.ArrivingFiles.Remove(arrival);
         await context.SaveChangesAsync(cancellationToken);
+        return true;
     }
 
     private async Task<bool> PrepareAsync(ArrivingFileRow arrival, string root, CancellationToken cancellationToken)

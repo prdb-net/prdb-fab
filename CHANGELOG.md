@@ -19,11 +19,117 @@ before changing the tag — the backup file is deliberately not the whole of it.
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-30
+
 ### Changed
 
 - Videos whose title is a single word, or a word and a number, can now be
   searched for. Manual Search and the Wanted Sweep add the Site name to
   such a title; every other title is still searched for on its own.
+- A Download you started by hand is retried after a failure only while the
+  Video is still on your Wanted list. Retries run as their own routine,
+  **Download retries**, on the Status page.
+- Such a retry now keeps to the highest Quality set under **Settings →
+  Downloads**. If only higher Qualities are left, nothing more is downloaded;
+  you can still choose one yourself from the Video's Releases.
+- Pausing a Library preview request no longer holds up the previews of newly
+  filed files. The previews it holds do not count towards the limit of 50.
+
+### Fixed
+
+**Finding Releases**
+
+- Switching an Indexer off stops all of its searches. Switching one on that
+  was off when fab started begins searching without a restart.
+- New Releases are no longer skipped when an Indexer fails or runs out of
+  budget partway through a check. The missed range is caught up.
+- A maintenance or login page is no longer counted as a search without
+  results. Answers that start with a byte order mark are read, oversized ones
+  are refused before they fill the memory, and an Indexer that goes silent
+  partway through an answer is given up on.
+- An Indexer with a comma in a subcategory name is now searched. If you already
+  added one, save its settings again.
+- Searches that wait only for reserved Indexer queries are tried again after
+  15 minutes instead of at midnight UTC.
+- A one-word title with an apostrophe is searched together with its Site.
+
+**Downloads**
+
+- One Release whose NZB cannot be fetched no longer holds up the automatic
+  Downloads and retries of every other Video, and no longer slows down the
+  following of running Downloads.
+- An Indexer's download limit or key error no longer uses up Releases and the
+  Retry Budget.
+- Stopping a Download that is still waiting to be submitted keeps it from being
+  sent to SABnzbd. One that cannot be submitted yet no longer blocks the ones
+  behind it.
+- A failed Download is no longer fetched again, or put back on the Wanted list,
+  after you removed the Video from Wanted or ignored its Site.
+- A Download started by hand is retried even if an automatic one for the same
+  Video failed before it.
+
+**Library and Review queue**
+
+- A Video you choose or confirm for a file is no longer taken back by
+  preview-hash evidence or by a changed confidence setting.
+- Confirming a file while a collection is still being scanned no longer cuts
+  the scan short.
+- Replace files the new copy normally when the old one has left the Library in
+  the meantime. Deleting or dismissing an entry waits while its replacement is
+  being filed.
+- **File it as the only copy** keeps the Library record when the missing folder
+  has come back.
+- A file is no longer called identical to one that is gone from disk.
+- Closing the browser during a deletion no longer leaves a record of a file that
+  is gone.
+- Returning a collection no longer moves a Download that replaced the original.
+  A Library entry deleted before a Restore no longer blocks the collection
+  import.
+- Newer files are checked against preview-hash evidence even when hundreds of
+  older ones have no match.
+
+**Catalogue and previews**
+
+- Marking a Video as Wanted again after prdb refused it once is sent to prdb.
+- An older Video you add to Wanted or download is read again if prdb changed it
+  while nothing here needed it.
+- The Catalogue stays within its size limit when its oldest Videos are all in
+  use. **What's new** keeps up after large imports at prdb.
+- Pictures and user previews appear while a Preview is open instead of on the
+  next visit. Files that cannot be fetched are no longer asked for endlessly.
+- Generated previews still waiting when a Library preview request finishes are
+  uploaded. Cancelling or pausing a request takes effect even while a preview is
+  being made or sent, and **Send it again** always sends.
+- An upload that never reached prdb is tried again instead of asking you to
+  decide about it.
+- An image server that drops the connection or goes silent no longer fails the
+  whole artwork run or leaves a page waiting.
+
+**Backup and access**
+
+- After a Restore, Indexers are searched and prdb is read at once instead of
+  after a restart or a full interval.
+- Backups larger than 30 MB can be restored, up to 256 MB. Exporting no longer
+  blocks other work, and a damaged file is refused with an explanation.
+- A Restore can no longer overwrite a password that was set while it was being
+  read.
+- A session in regular use no longer ends after 30 days.
+
+**Interface**
+
+- A failed background refresh no longer clears what you are typing in a settings
+  form. Fields are locked while they are being checked or saved.
+- Failed or refused actions now say so instead of closing the dialog silently or
+  hiding the message behind it.
+- Holding or repeating Enter in the Review queue's Video search no longer files
+  the same file twice.
+- Searching no longer loses the space between two words. Alt+Left goes back
+  when a Preview picture has focus.
+- Automation Rules show their current state and the sizes as you entered them.
+- Status no longer reports a routine as failing when it has nothing to do or its
+  Indexer is switched off.
+- One failed database write in a background task can no longer stop everything
+  else in the same lane.
 
 ## [0.29.0] - 2026-12-26
 

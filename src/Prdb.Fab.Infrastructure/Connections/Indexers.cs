@@ -242,6 +242,10 @@ public sealed class Indexers(
         context.Indexers.Update(stored);
         await context.SaveChangesAsync(cancellationToken);
 
+        // An indexer that was disabled when the process started, as a restored
+        // one can be, has no routine rows for the schedule to reach yet.
+        if (enabled) await discovery.EnsureFoundationAsync(cancellationToken);
+
         logger.LogInformation(
             "The indexer at {Host} is now {State}, with a daily query budget of {Budget}.",
             HostOf(stored.Url),

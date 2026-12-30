@@ -153,10 +153,20 @@ public sealed class CollectingRoutine(
         VideoProbeReading reading,
         CancellationToken cancellationToken)
     {
-        if (reading.OsHash is { } hash
-            && await context.VideoFiles.AnyAsync(row => row.OsHash == hash, cancellationToken))
+        if (reading.OsHash is { } hash)
         {
-            return ArrivingFileReason.IdenticalFile;
+            var recorded = await context.VideoFiles
+                .Where(row => row.OsHash == hash)
+                .Select(row => new { row.FiledPath, row.SizeBytes })
+                .ToListAsync(cancellationToken);
+
+            // A record whose file is gone holds nothing (ADR 0017), and this
+            // reason has no exit that files the only copy left.
+            if (recorded.Any(row => File.Exists(row.FiledPath)
+                && new FileInfo(row.FiledPath).Length == row.SizeBytes))
+            {
+                return ArrivingFileReason.IdenticalFile;
+            }
         }
 
         return reading.QualityLabel is null ? ArrivingFileReason.UnreadableQuality : null;

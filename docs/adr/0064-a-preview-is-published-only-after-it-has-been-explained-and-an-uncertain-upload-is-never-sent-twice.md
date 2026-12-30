@@ -122,7 +122,7 @@ after a crash is the same bytes rather than a second picture.
 | Sheet ceiling | `UserPreviewContract.ASprite` (8 MiB) |
 | WebVTT ceiling | `UserPreviewContract.AVtt` (256 KiB) |
 | Generation | one decode at a time, `Bulk` lane, 5 min cadence |
-| Waiting publications | at most 50 generated and unsent |
+| Waiting publications | at most 50 generated and unsent, a paused request's aside |
 | Intent expiry | 30 days |
 
 The tile count follows from the Runtime already recorded by the Probe:
@@ -158,6 +158,14 @@ final outcome, and generation stops while fifty of them are waiting. A count
 rather than a byte ceiling because every waiting file is waiting for its own
 upload: evicting the oldest would mean re-deciding which obligation to abandon,
 and stopping means the backlog drains first. The stop is a Brake.
+
+**The pairs of a paused request are not counted.** They are not a backlog that
+drains: nothing uploads them until somebody resumes. Counting them let a request
+paused with fifty pairs waiting stop the preview of every file filed afterwards,
+which is the automatic scope standing behind the backlog instead of in front of
+it. The price is that up to fifty held pairs can sit beside fifty waiting ones,
+around two hundred megabytes of sheets. Resuming puts them all in the queue at
+once, and generation stays stopped until it is below fifty again.
 
 ## Exactly what leaves
 

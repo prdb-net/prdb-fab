@@ -174,7 +174,13 @@ public static class IndexerConnection
 
             var parent = category.Name.Trim();
             matched.Add(parent);
-            matched.AddRange(category.Children.Select(child => $"{parent}{NameSeparator}{child.Name.Trim()}"));
+
+            // The names are stored joined by commas, so one that carries a comma
+            // would come back as two that do not exist. Nothing is lost without
+            // it: the parent is searched with everything beneath it.
+            matched.AddRange(category.Children
+                .Where(child => !child.Name.Contains(','))
+                .Select(child => $"{parent}{NameSeparator}{child.Name.Trim()}"));
         }
 
         return matched;

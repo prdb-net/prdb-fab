@@ -515,6 +515,75 @@ public sealed class PreviewBackfillTests
                 .OfferAsync(TestContext.Current.CancellationToken)).Eligible);
     }
 
+    /// <summary>
+    /// A decode takes minutes, so a cancellation usually lands inside one. What
+    /// the person was told was dropped stays dropped when the decode finishes,
+    /// whether it worked or not.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cancelling_during_a_decode_is_not_overwritten_by_it(bool works)
+    {
+        TestDatabase? running = null;
+        var request = Guid.Empty;
+
+        await using var database = await CreateAsync(works, async () =>
+        {
+            await using var scope = running!.Scope();
+
+            Assert.NotNull(await scope.ServiceProvider.GetRequiredService<PreviewBackfill>()
+                .CancelAsync(request, TestContext.Current.CancellationToken));
+        });
+
+        running = database;
+        await ALibraryAsync(database, files: 1);
+        request = await AskAsync(database);
+
+        await RunAsync(database);
+
+        var row = Assert.Single(await RowsAsync(database));
+
+        Assert.Equal(PreviewPublicationState.Dropped, row.State);
+        Assert.Contains("was cancelled", row.Note!, StringComparison.Ordinal);
+        Assert.False(Store(database).Holds(row.Id), "a cancelled publication kept its bytes.");
+    }
+
+    /// <summary>
+    /// A finished request's pair that has to be made again is still owed, which
+    /// is what the uploading routine leaves when the bytes are not on disk.
+    /// </summary>
+    [Fact]
+    public async Task A_finished_request_s_intent_is_still_generated()
+    {
+        await using var database = await CreateAsync();
+        await ALibraryAsync(database, files: 1);
+        await AskAsync(database);
+
+        await RunAsync(database);
+        await RunAsync(database);
+
+        var made = Assert.Single(await RowsAsync(database));
+
+        Assert.Equal(PreviewBackfillState.Finished, (await RequestAsync(database, made.BackfillId!.Value)).State);
+
+        Store(database).Delete(made.Id);
+
+        await using (var scope = database.Scope())
+        {
+            await scope.ServiceProvider.GetRequiredService<FabDbContext>()
+                .PreviewPublications
+                .ExecuteUpdateAsync(
+                    update => update.SetProperty(row => row.State, PreviewPublicationState.Intended),
+                    TestContext.Current.CancellationToken);
+        }
+
+        await RunAsync(database);
+
+        Assert.Equal(PreviewPublicationState.Ready, Assert.Single(await RowsAsync(database)).State);
+        Assert.True(Store(database).Holds(made.Id));
+    }
+
     private static async Task<RunResult> RunAsync(TestDatabase database)
     {
         await using var scope = database.Scope();
@@ -707,7 +776,7 @@ public sealed class PreviewBackfillTests
         0xFF, 0xD9,
     ];
 
-    private static Task<TestDatabase> CreateAsync()
+    private static Task<TestDatabase> CreateAsync(bool works = true, Func<Task>? meanwhile = null)
     {
         var plan = SpriteSheetPlan.For(TimeSpan.FromSeconds(Runtime));
 
@@ -715,7 +784,7 @@ public sealed class PreviewBackfillTests
         {
             services.AddFabSync();
             services.AddSingleton<ISpriteSheetProcess>(
-                new SheetOfThePlan(Jpeg(plan.Width, plan.Height)));
+                new SheetOfThePlan(Jpeg(plan.Width, plan.Height), works, meanwhile));
         });
     }
 
@@ -723,17 +792,24 @@ public sealed class PreviewBackfillTests
     /// Stands where ffmpeg stands and nowhere else: handed a path and a plan,
     /// it answers with a sheet of the geometry that was asked for.
     /// </summary>
-    private sealed class SheetOfThePlan(byte[] sheet) : ISpriteSheetProcess
+    private sealed class SheetOfThePlan(byte[] sheet, bool works, Func<Task>? meanwhile) : ISpriteSheetProcess
     {
-        public Task<FfmpegCaptureResult> RunAsync(
+        public async Task<FfmpegCaptureResult> RunAsync(
             string path,
             SpriteSheetPlan plan,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(new FfmpegCaptureResult(
-                0,
+            CancellationToken cancellationToken)
+        {
+            if (meanwhile is not null)
+            {
+                await meanwhile();
+            }
+
+            return new FfmpegCaptureResult(
+                works ? 0 : 1,
                 sheet,
                 TimedOut: false,
                 TooLarge: false,
-                Error: string.Empty));
+                Error: works ? string.Empty : "It did not work.");
+        }
     }
 }

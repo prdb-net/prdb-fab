@@ -204,7 +204,12 @@ public sealed class FilingTests
         Directory.CreateDirectory(job);
         var identical = Path.Combine(job, "identical.mkv");
         var unreadable = Path.Combine(job, "unreadable.mkv");
+        var gone = Path.Combine(job, "gone.mkv");
+        var filed = Path.Combine(root, "exact.1080p.mkv");
         await File.WriteAllBytesAsync(identical, new byte[200_000], TestContext.Current.CancellationToken);
+        await File.WriteAllBytesAsync(filed, new byte[200_000], TestContext.Current.CancellationToken);
+        // Held once, and its filed copy has since been deleted in a file manager.
+        await File.WriteAllBytesAsync(gone, new byte[210_000], TestContext.Current.CancellationToken);
         await File.WriteAllBytesAsync(unreadable, new byte[1024], TestContext.Current.CancellationToken);
 
         try
@@ -227,10 +232,19 @@ public sealed class FilingTests
                 {
                     Id = Guid.NewGuid(),
                     LibraryEntryVideoId = ExactVideo,
-                    FiledPath = "/library/exact/exact.1080p.mkv",
+                    FiledPath = filed,
                     QualityLabel = "1080p",
                     SizeBytes = 200_000,
                     OsHash = OsHash.Compute(identical),
+                });
+                context.VideoFiles.Add(new VideoFileRow
+                {
+                    Id = Guid.NewGuid(),
+                    LibraryEntryVideoId = ExactVideo,
+                    FiledPath = Path.Combine(root, "gone.720p.mkv"),
+                    QualityLabel = "720p",
+                    SizeBytes = 210_000,
+                    OsHash = OsHash.Compute(gone),
                 });
                 await context.SaveChangesAsync(TestContext.Current.CancellationToken);
             }
@@ -245,6 +259,7 @@ public sealed class FilingTests
             var rows = await check.ServiceProvider.GetRequiredService<FabDbContext>().ArrivingFiles
                 .ToDictionaryAsync(row => row.ArrivedName, TestContext.Current.CancellationToken);
             Assert.Equal(ArrivingFileReason.IdenticalFile, rows["identical.mkv"].Reason);
+            Assert.Null(rows["gone.mkv"].Reason);
             Assert.Equal(ArrivingFileReason.UnreadableQuality, rows["unreadable.mkv"].Reason);
         }
         finally

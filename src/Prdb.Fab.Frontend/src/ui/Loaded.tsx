@@ -19,7 +19,8 @@ import styles from './Form.module.css'
  * plain `useState` and compared against it for dirty state.
  *
  * The failure is a sentence of this surface's own with a retry beside it, never
- * the exception.
+ * the exception. A failure after a successful read does not take the form away,
+ * because what was typed into it would go with it.
  */
 export function Loaded<T>({
   query,
@@ -35,24 +36,38 @@ export function Loaded<T>({
     return <p className={styles.reading}>Reading {of}…</p>
   }
 
-  if (query.isError || query.data === undefined) {
+  const again = (
+    <button
+      className={styles.button}
+      type="button"
+      disabled={query.isFetching}
+      onClick={() => void query.refetch()}
+    >
+      {query.isFetching ? 'Trying again…' : 'Try again'}
+    </button>
+  )
+
+  if (query.data === undefined) {
     return (
       <>
         <Verdict tone="refusal">
           Could not load {of}. Try again. If the problem continues, check the
           application log.
         </Verdict>
-        <button
-          className={styles.button}
-          type="button"
-          disabled={query.isFetching}
-          onClick={() => void query.refetch()}
-        >
-          {query.isFetching ? 'Trying again…' : 'Try again'}
-        </button>
+        {again}
       </>
     )
   }
 
-  return <>{children(query.data)}</>
+  return (
+    <>
+      {query.isError && (
+        <>
+          <Verdict tone="refusal">Could not refresh {of}. Showing what was last read.</Verdict>
+          {again}
+        </>
+      )}
+      {children(query.data)}
+    </>
+  )
 }

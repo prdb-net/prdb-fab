@@ -30,6 +30,18 @@ public interface IRoutineStore
     Task RecordAsync(long routineId, RunResult result, TimeSpan cadence, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Forgets what a run left staged after its own write was refused.
+    /// </summary>
+    /// <remarks>
+    /// A turn's routines and this store share one unit of work, so rows the
+    /// database has just refused would otherwise be sent again with the record
+    /// of the failure. That write would be refused too: the failure would never
+    /// be recorded, the due time would never move, and the routine would hold
+    /// its lane on every tick.
+    /// </remarks>
+    void DiscardUnsaved();
+
+    /// <summary>
     /// Makes a routine due now through its existing schedule row.
     /// </summary>
     /// <remarks>

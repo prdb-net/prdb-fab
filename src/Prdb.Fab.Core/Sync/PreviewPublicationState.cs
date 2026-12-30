@@ -35,8 +35,9 @@ public enum PreviewPublicationState
 
     /// <summary>
     /// Generated and validated, waiting to be sent. The bytes are under
-    /// <c>publications/</c>, and the count of rows in this state is what
-    /// ADR 0064 bounds at <see cref="PreviewPublicationContract.MostWaiting"/>.
+    /// <c>publications/</c>, and the count of rows in this state — a paused
+    /// request's aside — is what ADR 0064 bounds at
+    /// <see cref="PreviewPublicationContract.MostWaiting"/>.
     /// </summary>
     Ready,
 

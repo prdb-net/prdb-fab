@@ -92,6 +92,9 @@ public sealed class LibraryEntryDeletion(
 
         foreach (var file in files)
         {
+            // Between two files is the only place to stop. Once one is gone its
+            // record has to follow, whether or not the browser is still there.
+            cancellationToken.ThrowIfCancellationRequested();
             File.Delete(file.FiledPath);
             var now = time.GetUtcNow();
             context.OperationLogEntries.Add(new OperationLogEntryRow
@@ -107,7 +110,7 @@ public sealed class LibraryEntryDeletion(
                 At = now,
             });
             context.VideoFiles.Remove(file);
-            await context.SaveChangesAsync(cancellationToken);
+            await context.SaveChangesAsync(CancellationToken.None);
         }
 
         DeleteIfPresent(Path.Combine(entry.EntryDirectory, EntryPath.SidecarFileName));
@@ -115,7 +118,7 @@ public sealed class LibraryEntryDeletion(
         DeleteIfEmpty(entry.EntryDirectory);
 
         context.LibraryEntries.Remove(entry);
-        await context.SaveChangesAsync(cancellationToken);
+        await context.SaveChangesAsync(CancellationToken.None);
 
         return new LibraryEntryDeleteVerdict(
             LibraryEntryDeleteOutcome.Deleted,

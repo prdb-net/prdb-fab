@@ -5,6 +5,8 @@ using Prdb.Fab.Core.Backup;
 using Prdb.Fab.Core.Connections;
 using Prdb.Fab.Infrastructure.Connections;
 using Prdb.Fab.Infrastructure.Persistence;
+using Prdb.Fab.Infrastructure.ReleaseDiscovery;
+using Prdb.Fab.Infrastructure.Sync;
 
 namespace Prdb.Fab.Infrastructure.Backup;
 
@@ -67,7 +69,7 @@ public sealed record BackupSummary(
 /// </summary>
 /// <remarks>
 /// <para>
-/// Every refusal happens before the transaction opens. That is not tidiness —
+/// Every refusal happens before anything is written. That is not tidiness —
 /// it is the ticket's requirement that a malformed, mis-rooted or non-empty
 /// Restore changes nothing, and the cheapest way to hold it is to have written
 /// nothing to change.
@@ -81,7 +83,11 @@ public sealed record BackupSummary(
 /// identifiers an outside authority owns.
 /// </para>
 /// </remarks>
-public sealed class Restores(FabDbContext context, ILogger<Restores> logger)
+public sealed class Restores(
+    FabDbContext context,
+    DiscoveryState discovery,
+    TimeProvider time,
+    ILogger<Restores> logger)
 {
     public async Task<RestoreAct> ApplyAsync(
         string text,
@@ -167,7 +173,10 @@ public sealed class Restores(FabDbContext context, ILogger<Restores> logger)
             };
         }
 
-        await WriteAsync(installation, document, roots, cancellationToken);
+        if (!await WriteAsync(installation, document, roots, cancellationToken))
+        {
+            return Refused(RestoreOutcome.NotOffered);
+        }
 
         logger.LogInformation(
             "Restored a Backup written by {ToolVersion} at {WrittenAt}: {Indexers} indexer(s), "
@@ -284,13 +293,25 @@ public sealed class Restores(FabDbContext context, ILogger<Restores> logger)
             .Select(found => $"{found.Where}: {found.Path.Root}/{found.Path.Path}")
             .Take(10)];
 
-    private async Task WriteAsync(
+    /// <returns>
+    /// False, with nothing written, where a password was set since the window
+    /// was first checked.
+    /// </returns>
+    private async Task<bool> WriteAsync(
         InstallationRow installation,
         BackupDocument document,
         BackupRoots roots,
         CancellationToken cancellationToken)
     {
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+
+        // Asked again now that this holds the write lock: another request can
+        // claim the installation while this one parses the file, and ADR 0010's
+        // window closes for good the moment it does.
+        if (await context.Installation.AnyAsync(row => row.PasswordHash != null, cancellationToken))
+        {
+            return false;
+        }
 
         var carried = document.Installation;
 
@@ -337,9 +358,9 @@ public sealed class Restores(FabDbContext context, ILogger<Restores> logger)
         installation.SabnzbdLastCheckOutcome = carried.SabnzbdLastCheckOutcome;
 
         // ADR 0033's translation, and there is nothing to translate back into:
-        // the Catalogue is cache and this container has none yet. What's New
-        // then counts everything as new, which is true of a fresh installation
-        // and is what the export decided this field would carry.
+        // the Catalogue is cache and this container has none yet. The time
+        // restored above still separates new from seen; only the tie-break
+        // between Videos created at exactly that moment is lost.
         installation.WhatsNewObservedVideoId = null;
 
         context.Installation.Update(installation);
@@ -633,6 +654,33 @@ public sealed class Restores(FabDbContext context, ILogger<Restores> logger)
             }));
 
         await context.SaveChangesAsync(cancellationToken);
+
+        // The walk state and the routine rows of the restored Indexers are
+        // cache, so the document has none, and a routine without a row never
+        // runs (ADR 0038). This is what a restart would do for them.
+        await discovery.EnsureFoundationAsync(cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(carried.PrdbApiKey))
+        {
+            // As when a first key is saved: these have already taken an empty
+            // turn without one, and would otherwise wait out their cadence.
+            string[] feeds =
+            [
+                PrdbAccountRoutine.RoutineName,
+                WantedVideoFeedRoutine.RoutineName,
+                FavouriteSiteFeedRoutine.RoutineName,
+                FavouriteActorFeedRoutine.RoutineName,
+                IgnoredSiteFeedRoutine.RoutineName,
+            ];
+            var now = time.GetUtcNow();
+
+            await context.Routines
+                .Where(row => feeds.Contains(row.Name))
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.DueAt, now), cancellationToken);
+        }
+
         await transaction.CommitAsync(cancellationToken);
+
+        return true;
     }
 }

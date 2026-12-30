@@ -40,7 +40,12 @@ export function LibraryRootForm({
       setVerdict(answer)
 
       if (answer.outcome === 'Saved' || answer.outcome === 'SavedWithWarning') {
-        await queries.invalidateQueries({ queryKey: connectionsKey })
+        // The settings page names the root from its own read, and that is the
+        // path this form compares itself to.
+        await Promise.all([
+          queries.invalidateQueries({ queryKey: connectionsKey }),
+          queries.invalidateQueries({ queryKey: ['library-settings'] }),
+        ])
       }
 
       // The warning is a sentence somebody has to read, and continuing would
@@ -78,6 +83,7 @@ export function LibraryRootForm({
             placeholder="/media/library"
             autoComplete="off"
             spellCheck={false}
+            disabled={save.isPending}
             value={path}
             onChange={(event) => {
               setPath(event.target.value)

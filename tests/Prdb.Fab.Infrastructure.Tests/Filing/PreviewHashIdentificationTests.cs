@@ -276,6 +276,142 @@ public sealed class PreviewHashIdentificationTests
     }
 
     /// <summary>
+    /// A person who chose another Video than the evidence proposed has decided,
+    /// and neither the sweep nor a changed gate takes that back.
+    /// </summary>
+    [Fact]
+    public async Task A_persons_answer_outranks_the_evidence_and_the_gate()
+    {
+        var prdb = new FakePrdbApi()
+            .Answers(Identify, NothingFound(One))
+            .Answers(
+                $"/videos/{Another:D}",
+                $$"""{"id":"{{Another:D}}","title":"Chosen","images":[],"actors":[],"preNames":[]}""");
+
+        await using var database = await CreateAsync(prdb);
+
+        await using (var scope = database.Scope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            await context.GateAdmissions
+                .Where(row => row.Gate == AfterDownloadGate.Name
+                    && row.Confidence == IdentificationConfidence.Strong)
+                .ExecuteDeleteAsync(TestContext.Current.CancellationToken);
+            await context.Installation.ExecuteUpdateAsync(
+                row => row.SetProperty(installation => installation.PrdbUserHash, "person-hash"),
+                TestContext.Current.CancellationToken);
+        }
+
+        await GiveAsync(database, arrival: true, evidence: [Video]);
+        await RunAsync(database);
+        Assert.Equal(Video, (await ArrivalAsync(database)).VideoId);
+
+        await using (var scope = database.Scope())
+        {
+            var verdict = await scope.ServiceProvider.GetRequiredService<ReviewDecisions>()
+                .FileAsAsync(One, Another, TestContext.Current.CancellationToken);
+            Assert.Equal(ReviewDecisionOutcome.QueuedForFiling, verdict.Outcome);
+            await scope.ServiceProvider.GetRequiredService<IdentificationSettings>().SaveAsync(
+                Prdb.Fab.Core.Automation.BeforeDownloadGateChoice.ExactOnly,
+                AfterDownloadGateChoice.ExactOnly,
+                TestContext.Current.CancellationToken);
+        }
+
+        await RunAsync(database);
+
+        var arrival = await ArrivalAsync(database);
+
+        Assert.Equal(Another, arrival.VideoId);
+        Assert.Equal(ArrivingFileState.AwaitingFiling, arrival.State);
+        Assert.Null(arrival.Reason);
+        Assert.Null(arrival.MatchedBy);
+    }
+
+    /// <summary>
+    /// A move that is under way is not waiting to be filed any more. Its row is
+    /// what Filing recovers from, so the withdrawal waits until it is filed.
+    /// </summary>
+    [Fact]
+    public async Task A_withdrawal_during_the_move_leaves_the_row_filing_recovers_from()
+    {
+        var prdb = new FakePrdbApi().Answers(Identify, NothingFound(One));
+
+        await using var database = await CreateAsync(prdb);
+
+        await GiveAsync(database, arrival: true, evidence: [Video]);
+        await RunAsync(database);
+        await using (var scope = database.Scope())
+        {
+            await scope.ServiceProvider.GetRequiredService<FabDbContext>().ArrivingFiles.ExecuteUpdateAsync(
+                row => row
+                    .SetProperty(arrival => arrival.State, ArrivingFileState.Filing)
+                    .SetProperty(arrival => arrival.IntendedPath, "/library/A Site/An Entry/video.mkv"),
+                TestContext.Current.CancellationToken);
+        }
+
+        await WithdrawAsync(database);
+        await RunAsync(database);
+
+        var moving = await ArrivalAsync(database);
+
+        Assert.Equal(Video, moving.VideoId);
+        Assert.Equal(ArrivingFileState.Filing, moving.State);
+        Assert.Equal(IdentificationRung.PreviewHash, moving.MatchedBy);
+        Assert.Null(moving.Reason);
+    }
+
+    /// <summary>
+    /// A full batch of older files with nothing to decide — unidentified without
+    /// evidence, or filed with evidence that still holds — does not keep a later
+    /// file from being examined.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Files_with_nothing_to_decide_do_not_crowd_out_a_later_one(bool filed)
+    {
+        var prdb = new FakePrdbApi().Answers(Identify, NothingFound(One));
+
+        await using var database = await CreateAsync(prdb);
+
+        await GiveAsync(database, arrival: true, evidence: [Video]);
+        await MarkUnidentifiedAsync(database);
+        await using (var scope = database.Scope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            for (var i = 0; i < PreviewHashEvidence.ABatch; i++)
+            {
+                context.ArrivingFiles.Add(new ArrivingFileRow
+                {
+                    Id = Guid.Parse($"00000000-0000-4000-8000-{i:000000000000}"),
+                    DownloadId = Download,
+                    IndexerId = Indexer,
+                    DerivedReleaseId = "release",
+                    SourcePath = $"/downloads/older-{i}.mkv",
+                    ArrivedName = $"older-{i}.mkv",
+                    State = filed ? ArrivingFileState.Filed : ArrivingFileState.AwaitingIdentification,
+                    Reason = filed ? null : ArrivingFileReason.Unidentified,
+                    VideoId = filed ? Video : null,
+                    MatchedBy = filed ? IdentificationRung.PreviewHash : null,
+                    OsHash = filed ? Stored : $"{i:x16}",
+                    ProbeOutcome = ProbeOutcome.Read,
+                });
+            }
+
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await RunAsync(database);
+
+        await using var check = database.Scope();
+        var newest = await check.ServiceProvider.GetRequiredService<FabDbContext>().ArrivingFiles
+            .SingleAsync(row => row.Id == One, TestContext.Current.CancellationToken);
+
+        Assert.Equal(Video, newest.VideoId);
+        Assert.Equal(IdentificationRung.PreviewHash, newest.MatchedBy);
+    }
+
+    /// <summary>
     /// The line ADR 0062 draws absolutely: once a file is filed, a withdrawal
     /// moves nothing on disk. The Library entry, the Video File and the path
     /// all stand, and a person is told.

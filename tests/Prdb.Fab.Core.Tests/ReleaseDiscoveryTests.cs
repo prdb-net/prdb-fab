@@ -67,6 +67,9 @@ public sealed class ReleaseDiscoveryTests
     [InlineData("It's: a -- Title!", null, "It s a Title")]
     [InlineData("Scene 3", "SomeSite", "SomeSite Scene 3")]
     [InlineData("One", "Some.Site", "Some Site One")]
+    [InlineData("Mommy's", "Some Site", "Some Site Mommy s")]
+    [InlineData("Don\u2019t", "Some Site", "Some Site Don t")]
+    [InlineData("Mommy's Girl", "Some Site", "Mommy s Girl")]
     public void A_search_adds_the_site_only_to_a_title_too_thin_to_stand_alone(
         string title,
         string? site,

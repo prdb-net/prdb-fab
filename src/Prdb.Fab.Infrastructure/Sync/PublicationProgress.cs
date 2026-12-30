@@ -169,6 +169,11 @@ public sealed class PublicationProgress(
         }
 
         row.State = PreviewPublicationState.Ready;
+
+        // This person's own act from here on, and no longer the Library
+        // request's: pausing or cancelling that one is not an answer about
+        // this upload, so neither may hold back what was just asked for.
+        row.BackfillId = null;
         row.Note = "Retry requested by you. The previous submission may already have been accepted, so this could create a duplicate preview.";
         row.SettledAt = null;
 

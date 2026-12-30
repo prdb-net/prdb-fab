@@ -73,11 +73,17 @@ public sealed class AccountPreferences(
         DateTimeOffset requestedAt,
         CancellationToken cancellationToken)
     {
-        var pending = await context.AccountPreferenceWrites
-            .SingleOrDefaultAsync(
-                row => row.Kind == AccountPreferenceKind.WantedVideo && row.EntityId == videoId,
+        // Written straight to the row: a repeated intent has to reopen one prdb
+        // refused earlier, whatever this scope has or has not tracked of it.
+        var restaged = await context.AccountPreferenceWrites
+            .Where(row => row.Kind == AccountPreferenceKind.WantedVideo && row.EntityId == videoId)
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(row => row.Desired, true)
+                .SetProperty(row => row.RequestedAt, requestedAt)
+                .SetProperty(row => row.LastFailure, (string?)null)
+                .SetProperty(row => row.Blocked, false),
                 cancellationToken);
-        if (pending is null)
+        if (restaged == 0)
         {
             context.AccountPreferenceWrites.Add(new AccountPreferenceWriteRow
             {
@@ -87,13 +93,6 @@ public sealed class AccountPreferences(
                 Desired = true,
                 RequestedAt = requestedAt,
             });
-        }
-        else
-        {
-            pending.Desired = true;
-            pending.RequestedAt = requestedAt;
-            pending.LastFailure = null;
-            pending.Blocked = false;
         }
 
         if (await ignores.RestrictsAsync(AccountPreferenceKind.WantedVideo, videoId, cancellationToken))

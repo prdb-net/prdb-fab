@@ -112,6 +112,36 @@ public sealed partial class IndexerWalkTests
     }
 
     [Fact]
+    public async Task A_switched_off_indexer_is_not_asked_by_a_routine_row_that_outlived_the_switch()
+    {
+        var remote = new PagingIndexer(_ => Feed(3, 0));
+        await using var database = await DatabaseAsync(remote);
+        await SeedAsync(database);
+        await using var scope = database.Scope();
+        var services = scope.ServiceProvider;
+        var context = services.GetRequiredService<FabDbContext>();
+        await context.Indexers.ExecuteUpdateAsync(
+            update => update.SetProperty(row => row.Enabled, false), TestContext.Current.CancellationToken);
+        await context.IndexerWalkStates.ExecuteUpdateAsync(
+            update => update.SetProperty(row => row.CatchUpFrom, database.Time.GetUtcNow().AddDays(-3)),
+            TestContext.Current.CancellationToken);
+
+        foreach (var routine in new IRoutine[]
+                 {
+                     services.GetRequiredService<IndexerWalkRoutine>(),
+                     services.GetRequiredService<IndexerRecentWindowRoutine>(),
+                     services.GetRequiredService<IndexerCatchUpRoutine>(),
+                 })
+        {
+            var result = await routine.RunAsync(IndexerId.ToString(), TestContext.Current.CancellationToken);
+            Assert.Null(result.Outcome);
+        }
+
+        Assert.Empty(remote.Requests);
+        Assert.Equal(0, (await context.IndexerWalkStates.SingleAsync(TestContext.Current.CancellationToken)).QueriesSpentToday);
+    }
+
+    [Fact]
     public async Task Hitting_the_page_ceiling_opens_exactly_one_named_catch_up()
     {
         var remote = new PagingIndexer(offset => Feed(100, offset));
@@ -137,6 +167,52 @@ public sealed partial class IndexerWalkTests
         Assert.Equal(1, await context.Routines.CountAsync(
             row => row.Name == DiscoveryRoutineNames.CatchUp,
             TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_walk_cut_short_after_its_first_page_opens_a_catch_up_from_the_old_watermark()
+    {
+        var remote = new PagingIndexer(offset => offset == 0
+            ? Feed(100, 0)
+            : "<error code=\"500\" description=\"Request limit reached\"/>");
+        await using var database = await DatabaseAsync(remote);
+        var watermark = database.Time.GetUtcNow().AddDays(-1);
+        await SeedAsync(database, watermark);
+
+        await using (var scope = database.Scope())
+        {
+            var result = await scope.ServiceProvider.GetRequiredService<IndexerWalkRoutine>()
+                .RunAsync(IndexerId.ToString(), TestContext.Current.CancellationToken);
+            Assert.Equal(RunOutcome.Failed, result.Outcome);
+        }
+
+        await using var check = database.Scope();
+        var context = check.ServiceProvider.GetRequiredService<FabDbContext>();
+        var state = await context.IndexerWalkStates.SingleAsync(TestContext.Current.CancellationToken);
+        Assert.NotEqual(watermark, state.WatermarkPostDate);
+        Assert.Equal(watermark, state.CatchUpFrom);
+        Assert.Equal(1, await context.Routines.CountAsync(
+            row => row.Name == DiscoveryRoutineNames.CatchUp,
+            TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_walk_refused_on_its_first_page_opens_no_catch_up()
+    {
+        var remote = new PagingIndexer(_ => "<error code=\"500\" description=\"Request limit reached\"/>");
+        await using var database = await DatabaseAsync(remote);
+        await SeedAsync(database, database.Time.GetUtcNow().AddDays(-1));
+
+        await using (var scope = database.Scope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IndexerWalkRoutine>()
+                .RunAsync(IndexerId.ToString(), TestContext.Current.CancellationToken);
+        }
+
+        await using var check = database.Scope();
+        var state = await check.ServiceProvider.GetRequiredService<FabDbContext>()
+            .IndexerWalkStates.SingleAsync(TestContext.Current.CancellationToken);
+        Assert.Null(state.CatchUpFrom);
     }
 
     private static async Task<TestDatabase> DatabaseAsync(HttpMessageHandler remote) =>

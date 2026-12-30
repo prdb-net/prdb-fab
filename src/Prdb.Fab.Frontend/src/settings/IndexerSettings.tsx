@@ -74,7 +74,10 @@ function IndexerMask({ indexer }: { indexer: ConfiguredIndexer | undefined }) {
   const queries = useQueryClient()
   const check = useMutation({
     mutationFn: () => editIndexer(indexer!.id, { name: indexer!.name, url: indexer!.url, apiKey: '' }),
-    onSuccess: () => queries.invalidateQueries({ queryKey: indexersKey }),
+    onSuccess: () => {
+      void queries.invalidateQueries({ queryKey: ['status'] })
+      return queries.invalidateQueries({ queryKey: indexersKey })
+    },
   })
 
   return (
@@ -245,6 +248,8 @@ function Removal({ indexer }: { indexer: ConfiguredIndexer }) {
       void queries.invalidateQueries({ queryKey: ['status'] })
       void navigate({ pathname: '/settings/connections/indexers', search })
     },
+    // The refusal is on the page, which the dialog covers.
+    onError: () => setConfirming(null),
   })
 
   return (

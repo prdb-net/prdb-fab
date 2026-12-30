@@ -135,10 +135,34 @@ public sealed class ArtworkStore(FabDatabaseLocation location, ILogger<ArtworkSt
 
             // The half-written files of an interrupted WriteAsync, and anything
             // else that is not an id. Skipped rather than deleted: this method
-            // answers a question, and sweeping is somebody else's act.
+            // answers a question, and sweeping is SweepParts's act.
             if (Guid.TryParseExact(name, "N", out var imageId))
             {
                 yield return imageId;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Drops the half-written files last touched before <paramref name="before"/>.
+    /// </summary>
+    /// <remarks>
+    /// A write that throws takes its own away, so what is found here is what a
+    /// killed container left. Nothing else would: the name is not an id, so
+    /// eviction neither sees the file nor counts what it weighs.
+    /// </remarks>
+    public void SweepParts(DateTimeOffset before)
+    {
+        if (!Directory.Exists(root))
+        {
+            return;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(root, "*.part", SearchOption.AllDirectories))
+        {
+            if (File.GetLastWriteTimeUtc(file) < before.UtcDateTime)
+            {
+                Remove(file);
             }
         }
     }

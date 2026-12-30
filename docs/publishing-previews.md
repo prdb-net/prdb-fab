@@ -52,7 +52,8 @@ request starts only from there.
 It then takes up one file at a time in the background, well behind everything a
 person is waiting for: a file filed while a request is draining has its own
 preview generated and submitted first, whatever the queue looks like. Pausing
-holds the work and gives nothing up. Cancelling gives up what has not been
+holds the work and gives nothing up, and the previews it holds do not take up
+room in the queue of newly filed files. Cancelling gives up what has not been
 sent — the files still waiting and the pairs already made — and takes back
 nothing that has.
 
@@ -103,7 +104,7 @@ moderation promises no timescale.
 | Sheet ceiling | 8 MiB — a full one measures 1.5 – 2.7 MiB |
 | Generation | one file at a time, every 5 minutes, or every minute while a Library request is running |
 | Upload | one per minute, from a reserved share of the prdb request budget |
-| Waiting | at most 50 generated and unsent; generation stops until they drain |
+| Waiting | at most 50 generated and unsent, not counting those of a paused Library request; generation stops until they drain |
 | Intent expiry | 30 days |
 
 Generation is a background decode of a file that has already been filed. It

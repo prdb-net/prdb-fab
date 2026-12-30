@@ -1,6 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+using Prdb.Fab.Infrastructure.Persistence;
+
 using Xunit;
 
 namespace Prdb.Fab.Host.Tests.Access;
@@ -83,6 +88,46 @@ public sealed class AccessRouteTests
         // plain-http home network is one the browser never sends back — which
         // would present as a sign-in that does nothing.
         Assert.DoesNotContain("secure", cookie, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// ADR 0010: thirty days, extended on use. The browser drops the cookie at
+    /// the expiry it was given, so an extended session has to say so.
+    /// </summary>
+    [Fact]
+    public async Task An_extended_session_extends_its_cookie()
+    {
+        using var application = new FabApplication();
+        using var client = await application.SignedInClientAsync(Password);
+
+        // The row is aged rather than the clock moved, which would have every
+        // lane live through the days in between.
+        var aged = DateTimeOffset.UtcNow + TimeSpan.FromDays(28);
+        await using (var scope = application.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<FabDbContext>().Sessions.ExecuteUpdateAsync(
+                update => update.SetProperty(row => row.ExpiresAt, aged), TestContext.Current.CancellationToken);
+        }
+
+        using (var extended = await client.GetAsync("/api/connections", TestContext.Current.CancellationToken))
+        {
+            Assert.Equal(HttpStatusCode.OK, extended.StatusCode);
+
+            var cookie = Assert.Single(extended.Headers.GetValues("Set-Cookie"));
+
+            Assert.StartsWith("fab_session=", cookie, StringComparison.Ordinal);
+
+            var expires = cookie.Split("; ").Single(part => part.StartsWith("expires=", StringComparison.Ordinal));
+
+            Assert.True(DateTimeOffset.Parse(
+                expires["expires=".Length..], System.Globalization.CultureInfo.InvariantCulture) > aged.AddDays(1));
+        }
+
+        // At most once a day, as the row is.
+        using var next = await client.GetAsync("/api/connections", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, next.StatusCode);
+        Assert.False(next.Headers.Contains("Set-Cookie"));
     }
 
     [Fact]

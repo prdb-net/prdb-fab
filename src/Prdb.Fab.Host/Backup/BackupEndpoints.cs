@@ -1,5 +1,6 @@
 using System.Text;
 
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
 
 using Prdb.Fab.Core.Backup;
@@ -28,6 +29,13 @@ namespace Prdb.Fab.Host.Backup;
 /// </remarks>
 public static class BackupEndpoints
 {
+    /// <summary>
+    /// The largest Restore request read. A Backup grows with the Library and
+    /// passes Kestrel's 30 MB default well inside the size ADR 0055 measures,
+    /// but the route is anonymous, so there is still a bound.
+    /// </summary>
+    private const long LargestRestore = 256L * 1024 * 1024;
+
     public static void MapBackup(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/backup").WithTags("Backup");
@@ -78,7 +86,7 @@ public static class BackupEndpoints
                 act.Refusal,
                 act.RefusedRoot,
                 act.WrittenBy));
-        }).AllowAnonymous();
+        }).AllowAnonymous().WithMetadata(new RequestSizeLimitAttribute(LargestRestore));
     }
 }
 

@@ -8,6 +8,9 @@ namespace Prdb.Fab.Infrastructure.ReleaseDiscovery;
 
 public sealed class IndexerSearch(FabDbContext context, NewznabGateway gateway, TimeProvider time)
 {
+    /// <summary>The head poll's cadence, which is how often the reserve can change.</summary>
+    private static readonly TimeSpan ReserveMeasuredEvery = TimeSpan.FromMinutes(15);
+
     public async Task<IndexerSearchRead> PageAsync(
         Guid indexerId,
         int page,
@@ -54,7 +57,18 @@ public sealed class IndexerSearch(FabDbContext context, NewznabGateway gateway, 
 
         if (admitted == 0)
         {
-            return IndexerSearchRead.Deferred(today.AddDays(1) - now);
+            var untilTomorrow = today.AddDays(1) - now;
+
+            // Queries that are left but reserved can be released by the next head
+            // poll, which measures the reserve again. Only a spent budget has to
+            // wait for midnight. Asking again sends nothing to the indexer.
+            var reserved = plan.Remaining > 0
+                && purpose is IndexerQueryPurpose.MinimumWindow
+                    or IndexerQueryPurpose.WantedSweep
+                    or IndexerQueryPurpose.ManualSearch;
+
+            return IndexerSearchRead.Deferred(
+                reserved && untilTomorrow > ReserveMeasuredEvery ? ReserveMeasuredEvery : untilTomorrow);
         }
 
         var state = await context.IndexerWalkStates

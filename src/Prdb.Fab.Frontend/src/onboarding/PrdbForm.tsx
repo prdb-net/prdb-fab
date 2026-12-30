@@ -40,6 +40,7 @@ export function PrdbForm({
     onSuccess: async (answer) => {
       setVerdict(answer)
 
+      void queries.invalidateQueries({ queryKey: ['status'] })
       await queries.invalidateQueries({ queryKey: connectionsKey })
       if (answer.outcome === 'Saved') {
         onSaved?.()
@@ -77,6 +78,8 @@ export function PrdbForm({
             type="text"
             autoComplete="off"
             spellCheck={false}
+            // The answer is about the key that was sent, so it stays that key.
+            disabled={submit.isPending}
             value={apiKey}
             onChange={(event) => {
               setApiKey(event.target.value)

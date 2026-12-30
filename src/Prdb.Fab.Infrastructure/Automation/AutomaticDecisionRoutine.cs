@@ -60,6 +60,7 @@ public sealed class AutomaticDecisionRoutine(
             .ExecuteDeleteAsync(cancellationToken);
 
         var handled = 0;
+        string? indexerProblem = null;
         foreach (var localVideoId in videoIds)
         {
             var videoId = await context.CatalogueVideos
@@ -104,8 +105,20 @@ public sealed class AutomaticDecisionRoutine(
                 videoId,
                 selected.Id,
                 cancellationToken);
-            if (verdict?.Outcome is DownloadOutcome.ConnectionProblem or DownloadOutcome.IndexerProblem)
+            // SABnzbd is shared by every Video, so nothing later in the batch
+            // could be submitted either.
+            if (verdict?.Outcome == DownloadOutcome.ConnectionProblem)
                 return RunResult.Failed(verdict.Detail);
+
+            // One NZB that cannot be fetched says nothing about the other
+            // Videos. The stamp puts this one behind them on the next turn.
+            if (verdict?.Outcome == DownloadOutcome.IndexerProblem)
+            {
+                indexerProblem = verdict.Detail;
+                foreach (var release in pending) release.AutomationDecisionAt = now;
+                await context.SaveChangesAsync(cancellationToken);
+                continue;
+            }
 
             if (verdict?.Outcome is DownloadOutcome.Submitted or DownloadOutcome.SubmissionUnknown)
             {
@@ -134,7 +147,13 @@ public sealed class AutomaticDecisionRoutine(
             handled++;
         }
 
-        return RunResult.Handled(handled);
+        if (indexerProblem is null) return RunResult.Handled(handled);
+
+        // A longer wait beside progress, so the dead link is not fetched on
+        // every ten-second turn.
+        return handled == 0
+            ? RunResult.Failed(indexerProblem)
+            : RunResult.Handled(handled, TimeSpan.FromMinutes(1), indexerProblem);
     }
 
     private void SetReasons(

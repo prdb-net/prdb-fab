@@ -31,6 +31,8 @@ export function CollectionScreen() {
       leaveUnresolved: confirm?.action === 'all' && leaveUnresolved,
     }),
     onSuccess: () => { setConfirm(null); refresh() },
+    // The refusal is on the page, which the dialog covers.
+    onError: () => setConfirm(null),
   })
   const held = preview.data
   const showConfirmation = (action: 'all' | 'selected' | 'leave') => {

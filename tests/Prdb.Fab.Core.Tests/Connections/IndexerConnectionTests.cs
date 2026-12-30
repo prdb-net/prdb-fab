@@ -83,6 +83,16 @@ public sealed class IndexerConnectionTests
                 new CapsCategory(6000, "XXX", [new CapsCategory(6010, "DVD"), new CapsCategory(6040, "x264")]),
             ]));
 
+    /// <summary>The names are stored joined by commas, and the parent covers the child.</summary>
+    [Fact]
+    public void A_child_whose_name_carries_the_separator_is_left_to_its_parent() =>
+        Assert.Equal(
+            ["XXX", "XXX/DVD"],
+            IndexerConnection.MatchedByName(
+            [
+                new CapsCategory(6000, "XXX", [new CapsCategory(6010, "DVD"), new CapsCategory(6020, "Clips, Short")]),
+            ]));
+
     [Fact]
     public void An_indexer_with_nothing_this_tool_searches_matches_nothing() =>
         Assert.Empty(IndexerConnection.MatchedByName(

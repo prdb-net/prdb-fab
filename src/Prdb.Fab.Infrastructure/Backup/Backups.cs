@@ -1,3 +1,4 @@
+using System.Data;
 using System.Reflection;
 
 using Microsoft.EntityFrameworkCore;
@@ -50,7 +51,13 @@ public sealed class Backups(FabDbContext context, TimeProvider time)
         // deferred read transaction takes its snapshot at the first read and
         // never blocks a writer, which is why ADR 0009 could say that nothing
         // has to be quiesced for an export.
-        await using var view = await context.Database.BeginTransactionAsync(cancellationToken);
+        //
+        // The level is named because it is the only one Microsoft.Data.Sqlite
+        // opens deferred; the default is BEGIN IMMEDIATE, which holds the write
+        // lock throughout. Nothing uncommitted is read: without a shared cache
+        // the provider treats it as serializable.
+        await using var view = await context.Database
+            .BeginTransactionAsync(IsolationLevel.ReadUncommitted, cancellationToken);
 
         var installation = await context.Installation
             .AsNoTracking()

@@ -9,12 +9,14 @@ using Prdb.Fab.Core.Automation;
 using Prdb.Fab.Core.Backup;
 using Prdb.Fab.Core.Filing;
 using Prdb.Fab.Core.ReleaseDiscovery;
+using Prdb.Fab.Core.Scheduling;
 using Prdb.Fab.Infrastructure.Acquisition;
 using Prdb.Fab.Infrastructure.Automation;
 using Prdb.Fab.Infrastructure.Backup;
 using Prdb.Fab.Infrastructure.Connections;
 using Prdb.Fab.Infrastructure.Filing;
 using Prdb.Fab.Infrastructure.Persistence;
+using Prdb.Fab.Infrastructure.ReleaseDiscovery;
 
 using Xunit;
 
@@ -255,6 +257,83 @@ public sealed class RestoreResumptionTests : IDisposable
         // therefore no wanted list — which is itself a refusal. What must never
         // appear is a verdict that permits the download.
         Assert.True(verdict.Reason is AutomationDecisionReason.NotWanted or AutomationDecisionReason.HeldVideo);
+    }
+
+    /// <summary>
+    /// A routine without a row never runs (ADR 0038), so a restored Indexer has
+    /// to come back with its rows rather than get them at the next restart.
+    /// </summary>
+    [Fact]
+    public async Task A_restored_indexer_is_walked_without_a_restart()
+    {
+        await using var target = await RestoredAsync(await AnExportAsync(), new SabnzbdStandIn());
+        await using var scope = target.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+
+        Assert.Equal(
+            APopulatedInstallation.Indexer,
+            (await context.IndexerWalkStates.SingleAsync(TestContext.Current.CancellationToken)).IndexerId);
+
+        var id = APopulatedInstallation.Indexer.ToString("D");
+        var routines = await context.Routines
+            .Where(row => row.Target == id)
+            .ToListAsync(TestContext.Current.CancellationToken);
+
+        foreach (var name in new[]
+        {
+            DiscoveryRoutineNames.Caps,
+            DiscoveryRoutineNames.Walk,
+            DiscoveryRoutineNames.RecentWindow,
+            DiscoveryRoutineNames.WantedSweep,
+        })
+        {
+            Assert.True(Assert.Single(routines, row => row.Name == name).DueAt <= target.Time.GetUtcNow());
+        }
+    }
+
+    /// <summary>
+    /// The account routines took an empty turn before the key arrived with the
+    /// file, and must not wait out the cadence that turn earned them.
+    /// </summary>
+    [Fact]
+    public async Task A_restored_prdb_key_makes_the_account_feeds_due_at_once()
+    {
+        string[] names =
+        [
+            "prdb.account",
+            "prdb.wanted-videos",
+            "prdb.favourite-sites",
+            "prdb.favourite-actors",
+            "prdb.ignored-sites",
+        ];
+        var document = await AnExportAsync();
+
+        await using var target = await TestDatabase.CreateAsync();
+        await using var scope = target.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        var now = target.Time.GetUtcNow();
+
+        context.Routines.AddRange(names.Select(name => new RoutineRow
+        {
+            Name = name,
+            Lane = Lane.Sync,
+            DueAt = now + TimeSpan.FromDays(1),
+        }));
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var act = await scope.ServiceProvider.GetRequiredService<Restores>().ApplyAsync(
+            BackupJson.Write(document),
+            new RestoreRoots(library, downloads),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(RestoreOutcome.Restored, act.Outcome);
+
+        var due = await context.Routines.AsNoTracking()
+            .Where(row => names.Contains(row.Name))
+            .ToListAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(names.Length, due.Count);
+        Assert.All(due, row => Assert.True(row.DueAt <= now, row.Name));
     }
 
     private static BackupDocument Outstanding(BackupDocument document) => document with

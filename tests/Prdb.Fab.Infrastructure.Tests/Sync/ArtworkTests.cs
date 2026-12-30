@@ -573,7 +573,62 @@ public sealed class ArtworkTests
         Assert.False(run.IsRecorded);
     }
 
-    private static Task<TestDatabase> CreateAsync(FakeCdn cdn) =>
+    /// <summary>
+    /// A connection lost, or gone silent, after the headers is a failure like
+    /// any other: it costs that image this attempt, and neither the run nor the
+    /// images beside it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_body_that_breaks_off_costs_only_its_own_image(bool silently)
+    {
+        var cdn = new FakeCdn().BreaksOff(Url(1), silently).Serves(Url(2));
+
+        await using var database = await CreateAsync(cdn, TimeSpan.FromMilliseconds(250));
+
+        foreach (var number in new[] { 1, 2 })
+        {
+            var video = await HoldAsync(database, Video(number));
+            await GiveArtworkAsync(database, video, Image(number), Url(number));
+            await WantAsync(database, video, Noon);
+        }
+
+        await RunAsync(database).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.True(await IsCachedAsync(database, Image(2)));
+        Assert.False(await IsCachedAsync(database, Image(1)));
+        Assert.False(await IsDeadAsync(database, Image(1)));
+    }
+
+    /// <summary>
+    /// What a killed container left half-written is taken once it is old enough
+    /// to have no writer, and one a page request may be writing is not.
+    /// </summary>
+    [Fact]
+    public async Task An_abandoned_half_written_file_is_swept_and_a_fresh_one_is_not()
+    {
+        await using var database = await CreateAsync(new FakeCdn());
+
+        var directory = Path.Combine(database.Location.DataDirectory, ArtworkFile.Directory, "ab");
+        var abandoned = Path.Combine(directory, "abandoned.part");
+        var fresh = Path.Combine(directory, "fresh.part");
+
+        Directory.CreateDirectory(directory);
+
+        foreach (var (path, age) in new[] { (abandoned, 120), (fresh, 1) })
+        {
+            await File.WriteAllBytesAsync(path, [1, 2, 3], TestContext.Current.CancellationToken);
+            File.SetLastWriteTimeUtc(path, database.Time.GetUtcNow().UtcDateTime.AddMinutes(-age));
+        }
+
+        await SweepAsync(database, long.MaxValue);
+
+        Assert.False(File.Exists(abandoned));
+        Assert.True(File.Exists(fresh));
+    }
+
+    private static Task<TestDatabase> CreateAsync(FakeCdn cdn, TimeSpan? timeout = null) =>
         TestDatabase.CreateAsync(also: services =>
         {
             services.AddFabSync();
@@ -582,7 +637,8 @@ public sealed class ArtworkTests
             // transport — its timeout, its user agent, and the one redirect
             // rule that differs from the other three.
             services.AddHttpClient(FabTransports.Artwork)
-                .ConfigurePrimaryHttpMessageHandler(() => cdn);
+                .ConfigurePrimaryHttpMessageHandler(() => cdn)
+                .ConfigureHttpClient(client => client.Timeout = timeout ?? client.Timeout);
         });
 
     private static ArtworkStore Store(TestDatabase database) =>

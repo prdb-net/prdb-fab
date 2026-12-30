@@ -85,7 +85,11 @@ public sealed class ArtworkGateway(IHttpClientFactory clients, ILogger<ArtworkGa
                 return ArtworkFetch.TooLarge;
             }
 
-            var bytes = await ReadAsync(answer, cancellationToken);
+            var bytes = await BoundedBody.ReadAsync(
+                answer,
+                ArtworkCeiling.AnImage,
+                client.Timeout,
+                cancellationToken);
 
             if (bytes is null)
             {
@@ -114,13 +118,16 @@ public sealed class ArtworkGateway(IHttpClientFactory clients, ILogger<ArtworkGa
 
             return ArtworkFetch.Arrived(bytes);
         }
-        catch (HttpRequestException failed)
+        catch (Exception failed) when (failed is HttpRequestException or IOException)
         {
+            // IOException as well, because the body is read here rather than by
+            // the client, and a connection lost halfway through it is not
+            // wrapped on the way.
             logger.LogDebug(failed, "Fetching an image from {Host} failed.", address.Host);
 
             return ArtworkFetch.Unreachable;
         }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             // The transport's timeout, which on the display path is short by
             // design: the no-artwork tile is the answer, and the next request
@@ -130,43 +137,6 @@ public sealed class ArtworkGateway(IHttpClientFactory clients, ILogger<ArtworkGa
             return ArtworkFetch.Unreachable;
         }
     }
-
-    /// <summary>
-    /// The body, up to the ceiling, or null where it went past it.
-    /// </summary>
-    /// <remarks>
-    /// Read rather than trusted: <c>Content-Length</c> is checked above where it
-    /// is offered, and a server that sends no length or lies about it is
-    /// stopped here instead.
-    /// </remarks>
-    private static async Task<byte[]?> ReadAsync(
-        HttpResponseMessage answer,
-        CancellationToken cancellationToken)
-    {
-        await using var body = await answer.Content.ReadAsStreamAsync(cancellationToken);
-
-        using var kept = new MemoryStream();
-
-        var buffer = new byte[64 * 1024];
-
-        while (true)
-        {
-            var read = await body.ReadAsync(buffer, cancellationToken);
-
-            if (read == 0)
-            {
-                return kept.ToArray();
-            }
-
-            if (kept.Length + read > ArtworkCeiling.AnImage)
-            {
-                return null;
-            }
-
-            kept.Write(buffer, 0, read);
-        }
-    }
-
 }
 
 /// <summary>

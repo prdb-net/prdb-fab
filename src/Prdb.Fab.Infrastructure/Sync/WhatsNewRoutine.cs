@@ -13,7 +13,7 @@ namespace Prdb.Fab.Infrastructure.Sync;
 /// </summary>
 /// <remarks>
 /// The reason the catalogue exists at all (ADR 0013), and the only route to it,
-/// since prdb has no <c>/videos/changes</c>. One page a run, walking forwards
+/// since prdb has no <c>/videos/changes</c>. Ordinarily one page a run, walking forwards
 /// from a high-water mark that ADR 0013 sets back by an overlap before it is
 /// used — <c>CreatedAfter</c> is strictly exclusive, so a mark at exactly the
 /// last value seen would permanently lose every video sharing that timestamp,
@@ -52,9 +52,26 @@ public sealed class WhatsNewRoutine(
 
         var mark = await cursors.PositionAsync(Feed.WhatsNew, cancellationToken);
 
-        var page = await whatsNew.ReadAsync(apiKey, mark?.DiscoverySince, page: null, cancellationToken);
+        var number = 1;
+        var written = 0;
+        WhatsNew.Page page;
 
-        var written = await whatsNew.FetchAsync(apiKey, page.Unknown, cancellationToken);
+        // A bulk import can fill whole pages up to the mark. The mark cannot
+        // move on those, so the next run would be handed the same ones: a full
+        // page that does not get past it is followed by the one behind it.
+        do
+        {
+            page = await whatsNew.ReadAsync(
+                apiKey,
+                mark?.DiscoverySince,
+                number == 1 ? null : number,
+                cancellationToken);
+            written += await whatsNew.FetchAsync(apiKey, page.Unknown, cancellationToken);
+            number++;
+        }
+        while (mark is not null
+            && page.Returned == CatalogueRead.APage
+            && (page.Newest is null || page.Newest <= mark.At));
 
         if (page.Newest is { } newest && (mark is null || newest > mark.At))
         {

@@ -16,6 +16,8 @@ public sealed class CollectionUndo(FabDbContext context, TimeProvider time, Cont
          join entry in context.LibraryEntries on file.LibraryEntryVideoId equals entry.VideoId
          where collection.SourcePath != file.FiledPath && collection.LeftAt == null && operation.Act == "Filed" && operation.DownloadId == null
              && !context.CollectionUndos.Any(undo => undo.CollectionFileId == collection.Id)
+             // Replace keeps the Video File's id, but its content is a download now.
+             && !context.OperationLogEntries.Any(replaced => replaced.VideoFileId == file.Id && replaced.Act == "Replaced")
          select new CollectionUndoCandidate
          {
              CollectionFileId = collection.Id, VideoFileId = file.Id, VideoId = file.LibraryEntryVideoId,

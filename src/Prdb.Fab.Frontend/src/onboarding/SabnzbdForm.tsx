@@ -90,6 +90,7 @@ export function SabnzbdForm({
     onSuccess: async (answer) => {
       setVerdict(answer)
 
+      void queries.invalidateQueries({ queryKey: ['status'] })
       await queries.invalidateQueries({ queryKey: connectionsKey })
       if (answer.outcome === 'Saved') {
         onSaved?.()

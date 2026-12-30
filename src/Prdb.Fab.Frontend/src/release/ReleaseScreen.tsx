@@ -511,6 +511,10 @@ function AcquisitionSummary({
       {ask.data && ask.data.outcome !== 'Ready' && (
         <p className={styles.secondary}>{ask.data.detail}</p>
       )}
+      {/* The history can change while the dialog is open. */}
+      {reset.data && reset.data.outcome !== 'Reset' && (
+        <p className={styles.secondary} role="alert">{reset.data.detail}</p>
+      )}
       {(ask.isError || reset.isError) && (
         <p className={styles.secondary}>The Download history could not be checked.</p>
       )}
@@ -551,7 +555,14 @@ function AcquisitionSummary({
               </li>
             ))}
           </ul>
-          {spent > 0 && <button type="button" disabled={ask.isPending || reset.isPending} onClick={() => ask.mutate()}>
+          {spent > 0 && <button
+            type="button"
+            disabled={ask.isPending || reset.isPending}
+            onClick={() => {
+              reset.reset()
+              ask.mutate()
+            }}
+          >
             {ask.isPending ? 'Checking…' : 'Reset Download history'}
           </button>}
         </details>

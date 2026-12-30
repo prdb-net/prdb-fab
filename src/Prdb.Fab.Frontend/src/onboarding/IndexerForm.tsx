@@ -50,6 +50,7 @@ export function IndexerForm({
         : addIndexer({ name, url, apiKey }),
     onSuccess: async (answer) => {
       setVerdict(answer)
+      void queries.invalidateQueries({ queryKey: ['status'] })
 
       if (answer.outcome !== 'Saved') {
         await queries.invalidateQueries({ queryKey: indexersKey })
@@ -104,6 +105,7 @@ export function IndexerForm({
             placeholder="https://indexer.example/api"
             autoComplete="off"
             spellCheck={false}
+            disabled={submit.isPending}
             value={url}
             onChange={(event) => {
               setUrl(event.target.value)
@@ -125,6 +127,7 @@ export function IndexerForm({
             type="text"
             autoComplete="off"
             spellCheck={false}
+            disabled={submit.isPending}
             value={apiKey}
             onChange={(event) => {
               setApiKey(event.target.value)
@@ -142,6 +145,7 @@ export function IndexerForm({
             type="text"
             placeholder="Defaults to the hostname"
             autoComplete="off"
+            disabled={submit.isPending}
             value={name}
             onChange={(event) => {
               setName(event.target.value)

@@ -8,6 +8,7 @@ using Prdb.Fab.Core.Filing;
 using Prdb.Fab.Core.ReleaseDiscovery;
 using Prdb.Fab.Core.Scheduling;
 using Prdb.Fab.Core.Sync;
+using Prdb.Fab.Infrastructure.Acquisition;
 using Prdb.Fab.Infrastructure.Persistence;
 using Prdb.Fab.Infrastructure.ReleaseDiscovery;
 using Prdb.Fab.Infrastructure.Status;
@@ -380,6 +381,73 @@ public sealed class StatusTests
     }
 
     [Fact]
+    public async Task A_switched_off_indexers_old_failures_are_not_a_gap()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var indexerId = Guid.NewGuid();
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        context.Indexers.Add(new IndexerRow
+        {
+            Id = indexerId,
+            Name = "Switched off",
+            Url = "https://indexer.invalid/api",
+            ApiKey = "held only in the test database",
+            Categories = "XXX",
+            Enabled = false,
+            LastVerdict = IndexerConnectionOutcome.Saved,
+            LastCheckedAt = database.Time.GetUtcNow(),
+        });
+        context.Routines.Add(Routine(DiscoveryRoutineNames.WantedSweep, indexerId, 4));
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var status = await scope.ServiceProvider.GetRequiredService<StatusService>()
+            .ReadAsync(TestContext.Current.CancellationToken);
+
+        Assert.Empty(status.Stages.Single(stage => stage.Id == "sync-indexers").Gaps);
+    }
+
+    [Theory]
+    [InlineData(DownloadFollowingRoutine.RoutineName, 1, DownloadSubmissionState.Submitted, "Download following is failing")]
+    [InlineData(DownloadSubmissionRoutine.RoutineName, 3, DownloadSubmissionState.Pending, "Download submission is failing")]
+    public async Task A_download_routines_failures_are_a_gap_only_while_it_has_work(
+        string routine, int failures, DownloadSubmissionState submission, string title)
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        context.Routines.Add(new RoutineRow
+        {
+            Name = routine,
+            Lane = Lane.Live,
+            DueAt = DateTimeOffset.MaxValue,
+            ConsecutiveFailures = failures,
+        });
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var service = scope.ServiceProvider.GetRequiredService<StatusService>();
+
+        var idle = await service.ReadAsync(TestContext.Current.CancellationToken);
+        Assert.Empty(idle.Stages.Single(stage => stage.Id == "download").Gaps);
+
+        context.Downloads.Add(new DownloadRow
+        {
+            Id = Guid.NewGuid(),
+            VideoId = Guid.NewGuid(),
+            IndexerId = Guid.NewGuid(),
+            DerivedReleaseId = "waiting",
+            SubmittedName = "waiting",
+            State = DownloadState.Outstanding,
+            SubmissionState = submission,
+            OriginIsPerson = true,
+            CreatedAt = database.Time.GetUtcNow(),
+        });
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var working = await service.ReadAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(title, Assert.Single(working.Stages.Single(stage => stage.Id == "download").Gaps).Title);
+    }
+
+    [Fact]
     public async Task Reporting_switched_off_with_a_difference_is_a_brake_not_a_gap()
     {
         await using var database = await TestDatabase.CreateAsync();
@@ -510,16 +578,31 @@ public sealed class StatusTests
 
     /// <summary>
     /// And the other Brake on this channel: the generated queue at its ceiling,
-    /// which stops generation until the uploads drain.
+    /// which stops generation until the uploads drain. The pairs of a paused
+    /// request do not fill it, as they do not stop generation either.
     /// </summary>
-    [Fact]
-    public async Task A_full_generated_queue_is_a_brake()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_full_generated_queue_is_a_brake(bool paused)
     {
         await using var database = await TestDatabase.CreateAsync();
 
         await using (var scope = database.Scope())
         {
             var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            Guid? requestId = paused ? Guid.NewGuid() : null;
+
+            if (requestId is { } id)
+            {
+                context.PreviewBackfills.Add(new PreviewBackfillRow
+                {
+                    Id = id,
+                    UserHash = "a-user-hash",
+                    State = PreviewBackfillState.Paused,
+                    RequestedAt = database.Time.GetUtcNow(),
+                });
+            }
 
             for (var index = 0; index < PreviewPublicationContract.MostWaiting; index++)
             {
@@ -532,6 +615,7 @@ public sealed class StatusTests
                     UserHash = "a-user-hash",
                     OutputVersion = PreviewPublicationContract.OutputVersion,
                     State = PreviewPublicationState.Ready,
+                    BackfillId = requestId,
                     IntendedAt = database.Time.GetUtcNow(),
                     GeneratedAt = database.Time.GetUtcNow(),
                 });
@@ -545,9 +629,10 @@ public sealed class StatusTests
             .ReadAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(0, status.GapCount);
-        Assert.Single(
-            status.Stages.Single(stage => stage.Id == "file").Brakes,
-            item => item.Title == "The generated preview queue is full");
+        Assert.Equal(
+            paused ? 0 : 1,
+            status.Stages.Single(stage => stage.Id == "file").Brakes
+                .Count(item => item.Title == "The generated preview queue is full"));
     }
 
     /// <summary>

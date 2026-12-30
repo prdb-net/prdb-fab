@@ -203,6 +203,35 @@ public sealed class CollectionScanTests : IDisposable
         Assert.Equal(2, probe.Read);
     }
 
+    [Fact]
+    public async Task Confirming_a_file_during_the_scan_does_not_abandon_the_rest_of_the_inventory()
+    {
+        const int files = CollectionScanRoutine.ProbesPerTurn + 2;
+        for (var i = 0; i < files; i++) await File.WriteAllBytesAsync(Path.Combine(Existing, $"{i}.mkv"), new byte[200_000 + i], Token);
+        var probe = new Probe();
+        await using var database = await TestDatabase.CreateAsync(also: services => services.AddSingleton<IProbeProcess>(probe));
+        await StartAsync(database);
+        for (var i = 0; i < 5 && probe.Read == 0; i++) await RunAsync(database);
+        Assert.Equal(CollectionScanRoutine.ProbesPerTurn, probe.Read);
+        await using (var scope = database.Scope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            var video = Guid.NewGuid();
+            context.CatalogueVideos.Add(new() { PrdbId = video, Title = "Scene", Site = new CatalogueSiteRow { PrdbId = Guid.NewGuid(), Title = "Site" } });
+            await context.SaveChangesAsync(Token);
+            await context.Installation.ExecuteUpdateAsync(update => update.SetProperty(row => row.PrdbUserHash, "person-hash"), Token);
+            var proposed = await context.ArrivingFiles.OrderBy(row => row.Id).Select(row => row.Id).FirstAsync(Token);
+            await context.ArrivingFiles.ExecuteUpdateAsync(update => update.SetProperty(row => row.Reason, ArrivingFileReason.Unidentified), Token);
+            await context.ArrivingFiles.Where(row => row.Id == proposed).ExecuteUpdateAsync(update => update.SetProperty(row => row.VideoId, video), Token);
+            var verdict = await scope.ServiceProvider.GetRequiredService<ReviewDecisions>().ConfirmAsync([new(proposed, video)], Token);
+            Assert.Equal(1, verdict.Confirmed);
+        }
+        await using (var scope = database.Scope())
+            Assert.Equal("Probing", (await scope.ServiceProvider.GetRequiredService<FabDbContext>().CollectionPreparations.SingleAsync(Token)).Phase);
+        await RunAsync(database);
+        Assert.Equal(files, probe.Read);
+    }
+
     private async Task StartAsync(TestDatabase database, string[]? directories = null)
     {
         await using var scope = database.Scope();

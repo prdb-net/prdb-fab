@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 using Prdb.Fab.Core.Scheduling;
@@ -113,6 +114,13 @@ public sealed class RoutineRunner(
                 exception,
                 "The routine {Name} failed.",
                 routine.Name);
+
+            if (exception is DbUpdateException)
+            {
+                // The refused rows are still staged in the context the record
+                // below is written through.
+                store.DiscardUnsaved();
+            }
 
             result = RunResult.Failed(exception.GetType().Name + ": " + exception.Message);
         }

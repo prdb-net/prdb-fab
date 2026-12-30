@@ -88,6 +88,50 @@ public sealed class VideoChangeTests
     }
 
     [Fact]
+    public async Task A_change_discarded_for_a_held_old_video_makes_it_due_once_something_pins_it()
+    {
+        var old = Guid.NewGuid();
+        var api = new FakePrdbApi().Answers("/videos/changes", Empty(Stamp))
+            .Answers("/videos/batch", $$$"""[{"id":"{{{Video}}}","title":"Current","createdAtUtc":"{{{Stamp.AddYears(-1):O}}}","updatedAtUtc":"{{{Stamp:O}}}"}]""")
+            .Answers("/videos/changes", Change(old, Stamp.AddMinutes(1), false)
+                .Replace($"\"mergedIntoId\":\"{old}\"", "\"mergedIntoId\":null", StringComparison.Ordinal))
+            .Answers("/videos/batch", $$$"""[{"id":"{{{old}}}","title":"Unrelated","createdAtUtc":"{{{Stamp.AddYears(-1):O}}}","updatedAtUtc":"{{{Stamp.AddMinutes(1):O}}}"}]""");
+        await using var db = await CreateAsync(api);
+        await RunAsync<VideoFeedRoutine>(db);
+        await using (var scope = db.Scope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            context.CatalogueVideos.Add(new CatalogueVideoRow
+            {
+                PrdbId = old, Title = "Held", CreatedAtUtc = Stamp.AddYears(-1), LastReadAt = Stamp,
+                ChangesBaselineAt = (await context.VideoChangeState.SingleAsync(Token)).LowerBoundAt,
+            });
+            await context.SaveChangesAsync(Token);
+        }
+        await RunAsync<CatalogueRepairRoutine>(db);
+        await RunAsync<CatalogueRepairRoutine>(db);
+        await RunAsync<VideoFeedRoutine>(db);
+        // Unpinned, it is neither applied nor repaired.
+        await RunAsync<CatalogueRepairRoutine>(db);
+        Assert.Single(api.AskedFor("/videos/batch"));
+        await using (var scope = db.Scope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            var video = await context.CatalogueVideos.SingleAsync(v => v.PrdbId == old, Token);
+            Assert.Equal("Held", video.Title);
+            Assert.Null(video.ChangesBaselineAt);
+            context.WantedVideos.Add(new WantedVideoRow { VideoId = video.Id });
+            await context.SaveChangesAsync(Token);
+        }
+        await RunAsync<CatalogueRepairRoutine>(db);
+        await using var after = db.Scope();
+        Assert.True(await after.ServiceProvider.GetRequiredService<VideoChangeCoverage>().FreshAsync(Token));
+        Assert.Equal("Unrelated", (await after.ServiceProvider.GetRequiredService<FabDbContext>()
+            .CatalogueVideos.SingleAsync(v => v.PrdbId == old, Token)).Title);
+        Assert.Equal(2, api.AskedFor("/videos/batch").Count);
+    }
+
+    [Fact]
     public async Task Governor_deferral_preserves_the_lower_bound_and_incomplete_baseline()
     {
         var api = new FakePrdbApi { Hourly = (100, 12, 60) }.Answers("/videos/changes", Empty(Stamp));

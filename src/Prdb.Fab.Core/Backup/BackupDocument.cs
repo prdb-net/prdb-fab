@@ -95,8 +95,9 @@ public sealed record BackupDocument(
 /// 0033's closure rule applied the way that ADR applies it to paths: the
 /// database keeps what is cheapest to read, the document keeps what an outside
 /// authority owns. A Restore whose Catalogue does not hold that Video yet has
-/// nothing to point at, and then What's New counts everything as new — which is
-/// true of a fresh installation.
+/// nothing to point at, and then <paramref name="WhatsNewObservedAt"/> alone
+/// separates new from seen: only the tie-break between Videos created at exactly
+/// that moment is lost.
 /// </param>
 public sealed record BackupInstallation(
     string? PasswordHash,
@@ -134,16 +135,6 @@ public sealed record BackupInstallation(
 /// <summary>ADR 0006's two admission sets, as the rows that are their form.</summary>
 public sealed record BackupGateAdmission(string Gate, IdentificationConfidence Confidence);
 
-/// <summary>
-/// ADR 0062's flag: a filed Video File whose Video was named from evidence prdb
-/// has since withdrawn or corrected.
-/// </summary>
-/// <remarks>
-/// In the document because it cannot be fetched again — the preview rows it is
-/// about are gone by definition, so a Restore arriving without it would show the
-/// file as ordinarily identified and the question would never be asked a second
-/// time.
-/// </remarks>
 /// <summary>
 /// ADR 0064's publication: a generated Sprite Sheet this installation submitted
 /// to prdb, or finished with without submitting.
@@ -198,6 +189,16 @@ public sealed record BackupPreviewPublication(
     Guid? ModerationTargetId,
     string? SubmittedUnder);
 
+/// <summary>
+/// ADR 0062's flag: a filed Video File whose Video was named from evidence prdb
+/// has since withdrawn or corrected.
+/// </summary>
+/// <remarks>
+/// In the document because it cannot be fetched again — the preview rows it is
+/// about are gone by definition, so a Restore arriving without it would show the
+/// file as ordinarily identified and the question would never be asked a second
+/// time.
+/// </remarks>
 public sealed record BackupIdentificationFlag(
     Guid VideoFileId,
     Guid VideoId,

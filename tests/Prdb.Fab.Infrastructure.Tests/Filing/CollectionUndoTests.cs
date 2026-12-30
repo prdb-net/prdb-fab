@@ -234,6 +234,23 @@ public sealed class CollectionUndoTests : IDisposable
         Assert.Empty(Directory.GetFiles(outside));
     }
 
+    [Fact]
+    public async Task An_import_whose_file_was_replaced_by_a_download_is_not_offered_for_return()
+    {
+        await using var database = await SeedAsync();
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        var file = await context.VideoFiles.SingleAsync(TestContext.Current.CancellationToken);
+        context.OperationLogEntries.Add(new OperationLogEntryRow { Id = Guid.NewGuid(), Act = "Replaced", VideoFileId = file.Id,
+            DownloadId = Guid.NewGuid(), PathBefore = "/downloads/new.mkv", PathAfter = Source, DisplacedPath = Source });
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var undo = scope.ServiceProvider.GetRequiredService<CollectionUndo>();
+        var preview = await undo.ReadAsync(1, TestContext.Current.CancellationToken);
+        Assert.Equal(0, preview.Available);
+        Assert.False((await undo.RequestAsync(preview.Revision, preview.Evidence, [], true, TestContext.Current.CancellationToken)).Accepted);
+        Assert.True(File.Exists(Source));
+    }
+
     private string Source => Path.Combine(root, "library", "entry", "file.mkv");
     private string Destination => Path.Combine(root, "original", "file.mkv");
 

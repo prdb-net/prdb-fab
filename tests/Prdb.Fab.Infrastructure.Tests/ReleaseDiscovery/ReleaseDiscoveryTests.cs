@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 
 using Prdb.Fab.Core.Connections;
 using Prdb.Fab.Core.ReleaseDiscovery;
@@ -112,6 +113,153 @@ public sealed class ReleaseDiscoveryTests
 
         Assert.Equal(IndexerConnectionOutcome.NotAnIndexer, read.Refusal);
         Assert.Empty(fake.Requests);
+    }
+
+    [Theory]
+    [InlineData("<error code=\"501\" description=\"Download limit reached\"/>", IndexerConnectionOutcome.LimitReached)]
+    [InlineData("<?xml version=\"1.0\"?><error code=\"100\" description=\"Incorrect user credentials\"/>", IndexerConnectionOutcome.WrongKey)]
+    public async Task An_account_error_in_place_of_an_nzb_is_a_refusal_at_http_200(
+        string body,
+        IndexerConnectionOutcome outcome)
+    {
+        await using var services = Services(new RecordedIndexer(body));
+
+        var read = await NzbAsync(services);
+
+        Assert.Equal(outcome, read.Refusal);
+        Assert.Empty(read.Bytes);
+    }
+
+    /// <summary>These are the Release's own fault, or no error at all, and have to reach SABnzbd.</summary>
+    [Theory]
+    [InlineData("<error code=\"300\" description=\"No such item\"/>")]
+    [InlineData("<?xml version=\"1.0\"?><!DOCTYPE nzb PUBLIC \"-//newzBin//DTD NZB 1.1//EN\" \"http://www.newzbin.com/DTD/nzb/nzb-1.1.dtd\"><nzb/>")]
+    public async Task Anything_else_in_place_of_an_nzb_stays_opaque(string body)
+    {
+        await using var services = Services(new RecordedIndexer(body));
+
+        var read = await NzbAsync(services);
+
+        Assert.Null(read.Refusal);
+        Assert.Equal(body, Encoding.UTF8.GetString(read.Bytes));
+    }
+
+    [Fact]
+    public async Task A_byte_order_mark_does_not_hide_a_newznab_answer()
+    {
+        await using var services = Services(new RecordedIndexer("\uFEFF" + Recorded("search-shapes.xml").TrimStart('\uFEFF')));
+
+        var read = await SearchAsync(services);
+
+        Assert.Null(read.Refusal);
+        Assert.Equal(3, read.Releases.Count);
+    }
+
+    [Fact]
+    public async Task A_well_formed_page_that_is_not_newznab_is_neither_an_empty_search_nor_an_empty_tree()
+    {
+        await using var services = Services(new RecordedIndexer("<html><body>Back soon</body></html>"));
+
+        var search = await SearchAsync(services);
+        var caps = await services.GetRequiredService<NewznabGateway>().CapsAsync(
+            "https://indexer.invalid/api", "key", TestContext.Current.CancellationToken);
+
+        Assert.Equal(IndexerConnectionOutcome.NotAnIndexer, search.Refusal);
+        Assert.Equal(IndexerConnectionOutcome.NotAnIndexer, caps.Refusal);
+    }
+
+    [Fact]
+    public async Task An_oversized_answer_is_refused_before_it_is_buffered()
+    {
+        var body = new ScriptedBody((position, _) => Task.FromResult(position < 2 * IndexerAnswerCeiling.ADocument));
+        await using var services = Services(new StreamingIndexer(body));
+
+        var read = await SearchAsync(services);
+
+        Assert.Equal(IndexerConnectionOutcome.NotAnIndexer, read.Refusal);
+        Assert.InRange(body.Position, IndexerAnswerCeiling.ADocument, IndexerAnswerCeiling.ADocument + (1024 * 1024));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_body_that_stalls_after_its_headers_ends_at_the_transport_timeout(bool nzb)
+    {
+        var time = new FakeTimeProvider();
+        var stalled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var body = new ScriptedBody(async (position, token) =>
+        {
+            if (position == 0) return true;
+            stalled.TrySetResult();
+            await Task.Delay(Timeout.Infinite, token);
+            return false;
+        });
+        await using var services = Services(new StreamingIndexer(body), time);
+
+        var reading = nzb
+            ? Task.Run(async () => (await NzbAsync(services)).Refusal)
+            : Task.Run(async () => (await SearchAsync(services)).Refusal);
+        await stalled.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        time.Advance(FabTransports.IndexerTimeout);
+
+        Assert.Equal(
+            IndexerConnectionOutcome.NotRightNow,
+            await reading.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task An_nzb_that_keeps_arriving_may_take_longer_than_the_transport_timeout()
+    {
+        var time = new FakeTimeProvider();
+        var body = new ScriptedBody((position, _) =>
+        {
+            time.Advance(FabTransports.IndexerTimeout * 0.75);
+            return Task.FromResult(position < 4 * 1024);
+        });
+        await using var services = Services(new StreamingIndexer(body, chunk: 1024), time);
+
+        var read = await NzbAsync(services);
+
+        Assert.Null(read.Refusal);
+        Assert.Equal(4 * 1024, read.Bytes.Length);
+    }
+
+    [Fact]
+    public async Task Enabling_an_indexer_that_was_disabled_at_startup_schedules_its_discovery()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await SeedIndexerAsync(database);
+
+        await using (var scope = database.Scope())
+        {
+            await scope.ServiceProvider.GetRequiredService<FabDbContext>().Indexers.ExecuteUpdateAsync(
+                update => update.SetProperty(row => row.Enabled, false), TestContext.Current.CancellationToken);
+            await scope.ServiceProvider.GetRequiredService<DiscoveryState>()
+                .EnsureFoundationAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using (var scope = database.Scope())
+        {
+            Assert.False(await scope.ServiceProvider.GetRequiredService<FabDbContext>().Routines.AnyAsync(
+                row => row.Target != null, TestContext.Current.CancellationToken));
+            await scope.ServiceProvider.GetRequiredService<Indexers>()
+                .SetAsync(IndexerId, enabled: true, dailyQueryBudget: null, TestContext.Current.CancellationToken);
+        }
+
+        await using var check = database.Scope();
+        var rows = await check.ServiceProvider.GetRequiredService<FabDbContext>().Routines
+            .Where(row => row.Target == IndexerId.ToString("D"))
+            .ToListAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(
+            new[]
+            {
+                DiscoveryRoutineNames.Caps,
+                DiscoveryRoutineNames.Walk,
+                DiscoveryRoutineNames.RecentWindow,
+                DiscoveryRoutineNames.WantedSweep,
+            }.Order(),
+            rows.Select(row => row.Name).Order());
+        Assert.All(rows, row => Assert.Equal(database.Time.GetUtcNow(), row.DueAt));
     }
 
     [Fact]
@@ -433,10 +581,20 @@ public sealed class ReleaseDiscoveryTests
     private static NewznabRelease Item(string id, string url) => new(
         id, id, "A title", "a title", 123, ["5010"], FirstSeen, FirstSeen, url);
 
-    private static ServiceProvider Services(HttpMessageHandler handler)
+    private static Task<NewznabNzbRead> NzbAsync(ServiceProvider services) =>
+        services.GetRequiredService<NewznabGateway>().NzbAsync(
+            "https://indexer.invalid/get/release",
+            "https://indexer.invalid/api",
+            TestContext.Current.CancellationToken);
+
+    private static Task<NewznabSearchRead> SearchAsync(ServiceProvider services) =>
+        services.GetRequiredService<NewznabGateway>().SearchAsync(
+            "https://indexer.invalid/api", "key", [], 0, null, cancellationToken: TestContext.Current.CancellationToken);
+
+    private static ServiceProvider Services(HttpMessageHandler handler, TimeProvider? time = null)
     {
         var services = new ServiceCollection();
-        services.AddSingleton<TimeProvider>(TimeProvider.System);
+        services.AddSingleton(time ?? TimeProvider.System);
         services.AddLogging();
         services.AddHttpClient(FabTransports.Indexers).ConfigurePrimaryHttpMessageHandler(() => handler);
         services.AddScoped<NewznabGateway>();
@@ -445,6 +603,52 @@ public sealed class ReleaseDiscoveryTests
 
     private static string Recorded(string name) => File.ReadAllText(
         Path.Combine(AppContext.BaseDirectory, "ReleaseDiscovery", "Recorded", name));
+
+    private sealed class StreamingIndexer(ScriptedBody body, int chunk = 64 * 1024) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            body.Chunk = chunk;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) });
+        }
+    }
+
+    /// <summary>A body without a length, asked before every read whether there is more.</summary>
+    private sealed class ScriptedBody(Func<long, CancellationToken, Task<bool>> more) : Stream
+    {
+        private long _position;
+
+        public int Chunk { get; set; }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => _position;
+            set => throw new NotSupportedException();
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (!await more(_position, cancellationToken)) return 0;
+            var count = Math.Min(Chunk, buffer.Length);
+            buffer.Span[..count].Fill((byte)' ');
+            _position += count;
+            return count;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
 
     private sealed class RecordedIndexer(
         string body,

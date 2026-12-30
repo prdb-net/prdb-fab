@@ -20,8 +20,11 @@ export function AutopilotPanel({ controls = false, compact = false }: { controls
       void queries.invalidateQueries({ queryKey: [key] })
   }
   const change = useMutation({ mutationFn: switchAutopilot, onSuccess: refresh })
-  if (state.isError) return <Verdict tone="refusal">Could not read automatic download status. Reload to try again.</Verdict>
+  // Only without a reading: one missed poll must not unmount the setup form and
+  // the folders typed into it.
+  if (state.isError && !state.data) return <Verdict tone="refusal">Could not read automatic download status. Reload to try again.</Verdict>
   if (!state.data) return <p>Reading automatic download status…</p>
+  const stale = state.isError && <Verdict tone="refusal">Could not refresh automatic download status. Showing what was last read.</Verdict>
   const held = state.data
   const step = ['NotAdopted', 'PreparationRequired', 'Inventory', 'Probing', 'Identifying', 'Planning'].includes(held.phase) ? 0
     : ['Preview', 'Validating', 'Importing'].includes(held.phase) ? 1 : 2
@@ -39,6 +42,7 @@ export function AutopilotPanel({ controls = false, compact = false }: { controls
 
   if (compact && !controls) return <details className={styles.compact}>
     <summary>Recent Wanted autopilot <span className={styles.badge}>{phaseLabel}</span> · {rules}</summary>
+    {stale}
     <p role="status">{held.detail}</p>
     <SettingsLink to={action.to === location.pathname ? '/settings/automation' : action.to}>
       {action.to === location.pathname ? 'Manage automatic downloads' : action.label}
@@ -50,6 +54,7 @@ export function AutopilotPanel({ controls = false, compact = false }: { controls
       <h2>Recent Wanted autopilot</h2>
       <span className={styles.badge}>{phaseLabel}</span>
     </div>
+    {stale}
     <p className={styles.ruleState}>{rules}. Custom rules can permit Downloads independently of the autopilot.</p>
     {controls && held.phase !== 'Off' && <ol className={styles.steps} aria-label="Automatic download setup">
       {['Check collection', 'Review and import', 'Download Wanted'].map((label, index) => <li key={label} aria-current={step === index ? 'step' : undefined}>
