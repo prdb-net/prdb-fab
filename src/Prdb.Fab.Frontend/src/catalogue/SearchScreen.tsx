@@ -1,12 +1,12 @@
 import { listVideos, type CatalogueVideoFilter, type CatalogueVideoSort } from '../api/client.ts'
 import { useGridQuery } from '../ui/gridQuery.ts'
 import list from '../ui/List.module.css'
-import { ListPage } from '../ui/ListPage.tsx'
+import { ListOrder, ListPage } from '../ui/ListPage.tsx'
 import { choice, useListAddress } from '../ui/paging.ts'
 import { SearchField } from '../ui/SearchField.tsx'
 import { VideoResults } from './ContextBrowse.tsx'
 import { filterLabels, quickFilters } from './videoChoices.ts'
-import { VideoFilters } from './VideoFilters.tsx'
+import { FavouritesFilter, VideoFilters } from './VideoFilters.tsx'
 
 const filters: readonly CatalogueVideoFilter[] = [
   ...quickFilters,
@@ -27,7 +27,7 @@ const sortLabels: Record<CatalogueVideoSort, string> = {
   Relevance: 'Best title match',
   ReleaseDateDescending: 'Newest release',
   ReleaseDateAscending: 'Oldest release',
-  CreatedDescending: 'Recently added to prdb',
+  CreatedDescending: 'Recently added',
   TitleAscending: 'Title, A–Z',
   TitleDescending: 'Title, Z–A',
 }
@@ -40,19 +40,27 @@ const sortLabels: Record<CatalogueVideoSort, string> = {
 export function SearchScreen() {
   const { parameters, change } = useListAddress()
   const search = parameters.get('search') ?? ''
+  const favourites = parameters.get('favourites') === 'true'
   const filter = choice(parameters.get('filter'), filters, 'All')
   const availableSorts = search ? (['Relevance', ...sorts] as const) : sorts
   const defaultSort = search ? 'Relevance' : 'ReleaseDateDescending'
   const sort = choice(parameters.get('sort'), availableSorts, defaultSort)
   const videos = useGridQuery({
-    queryKey: ['catalogue', 'videos', search, filter, sort],
-    read: (page, signal) => listVideos(search, page, filter, sort, false, signal),
+    queryKey: ['catalogue', 'videos', search, filter, sort, favourites],
+    read: (page, signal) => listVideos(search, page, filter, sort, favourites, signal),
     rows: (data) => data.videos,
   })
   const total = Number(videos.data?.total ?? 0)
 
+  const order = (
+    <ListOrder label="Sort videos" value={sort} onChange={(value) => change({ sort: value === defaultSort ? null : value })}>
+      {availableSorts.map((value) => <option key={value} value={value}>{sortLabels[value]}</option>)}
+    </ListOrder>
+  )
+
   return (
     <ListPage
+      order={order}
       busy={videos.isFetching}
       count={videos.data && `${total.toLocaleString('en')} ${total === 1 ? 'video' : 'videos'}`}
       title="Search"
@@ -64,26 +72,19 @@ export function SearchScreen() {
           label="Search video titles"
           value={search}
         />
-        <select
-          aria-label="Sort videos"
-          className={list.field}
-          name="sort"
-          onChange={(event) => change({ sort: event.target.value === defaultSort ? null : event.target.value })}
-          value={sort}
-        >
-          {availableSorts.map((value) => <option key={value} value={value}>{sortLabels[value]}</option>)}
-        </select>
-        <VideoFilters choices={filters} filter={filter} />
       </div>
+      <VideoFilters choices={filters} filter={filter} order={order}>
+        <FavouritesFilter active={favourites} />
+      </VideoFilters>
       <VideoResults includeSite
         keepCard={filter === 'DownloadReady' || filter === 'Available'}
         empty={<>
           <strong>No videos found.</strong>
-          <p>{filter === 'All'
+          <p>{favourites ? 'No matching videos from your favourite Sites or Actors.' : filter === 'All'
             ? 'Nothing in the local Catalogue has this title. Videos appear here as prdb syncs.'
             : `Nothing here is “${filterLabels[filter]}”.`}</p>
-          {filter !== 'All' && (
-            <button className={list.button} onClick={() => change({ filter: null })} type="button">Show all videos</button>
+          {(filter !== 'All' || favourites) && (
+            <button className={list.button} onClick={() => change({ filter: null, favourites: null })} type="button">Show all videos</button>
           )}
         </>}
         of="the Catalogue"

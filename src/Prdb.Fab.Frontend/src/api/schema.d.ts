@@ -372,6 +372,7 @@ export interface components {
       submissionState: components["schemas"]["DownloadSubmissionState"]
       lastSabnzbdStatus: null | string
       createdAt: string
+      downloadPercent: null | number | string
     }
     DashboardState: {
       outstanding: number | string
@@ -514,6 +515,8 @@ export interface components {
       origin: components["schemas"]["DownloadOriginView"]
       createdAt: string
       catalogueNotice?: null | string
+      downloadPercent?: null | number | string
+      artworkId?: null | number | string
     }
     FileAsRequest: {
       videoId: string
@@ -751,6 +754,10 @@ export interface components {
       active: boolean
       indexers: components["schemas"]["ManualSearchIndexerView"][]
       results: components["schemas"]["ManualSearchResultCounts"]
+    }
+    NavigationCounts: {
+      outstanding: number | string
+      waitingForReview: number | string
     }
     NotificationSettingsRequest: {
       enabled: boolean

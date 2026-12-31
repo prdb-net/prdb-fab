@@ -11,6 +11,7 @@ using Prdb.Fab.Core.Scheduling;
 using Prdb.Fab.Core.Sync;
 using Prdb.Fab.Infrastructure.Acquisition;
 using Prdb.Fab.Infrastructure.Connections;
+using Prdb.Fab.Infrastructure.Dashboard;
 using Prdb.Fab.Infrastructure.Persistence;
 using Prdb.Fab.Infrastructure.ReleaseDiscovery;
 using Prdb.Fab.Infrastructure.Scheduling;
@@ -347,7 +348,7 @@ public sealed class AcquisitionTests
     }
 
     [Fact]
-    public async Task Card_progress_uses_only_recent_valid_queue_values_for_the_observed_download()
+    public async Task Cards_dashboard_and_downloads_use_only_recent_valid_queue_values_for_the_observed_download()
     {
         var sabnzbd = new FollowingHandler();
         await using var database = await FollowingDatabaseAsync(sabnzbd);
@@ -366,6 +367,20 @@ public sealed class AcquisitionTests
                 .ActivityAsync([seeded.VideoId], token));
         }
 
+        async Task CheckProgressAsync(int? expected, bool completed = false)
+        {
+            await using var read = database.Scope();
+            var services = read.ServiceProvider;
+            var dashboard = ActivatorUtilities.CreateInstance<DashboardOverview>(services);
+            var overview = await dashboard.ReadAsync(token);
+            var downloads = await services.GetRequiredService<DownloadBrowse>().ReadAsync(null, null, 1, token);
+            if (completed) Assert.Empty(overview.ActiveDownloads);
+            else Assert.Equal(expected, Assert.Single(overview.ActiveDownloads).DownloadPercent);
+            var listed = Assert.Single(downloads.Downloads);
+            Assert.Equal(seeded.LocalVideoId, listed.ArtworkId);
+            Assert.Equal(expected, listed.DownloadPercent);
+        }
+
         foreach (var (value, expected) in new (string, int?)[]
         {
             ("\"0\"", 0), ("43.9", 43), ("100", 100), ("101", null), ("-1", null),
@@ -381,10 +396,12 @@ public sealed class AcquisitionTests
             var card = await CardAsync();
             Assert.Equal(download.Id, card.ActiveDownloadId);
             Assert.Equal(expected, card.DownloadPercent);
+            await CheckProgressAsync(expected);
         }
         Assert.All(sabnzbd.Modes, mode => Assert.Equal("queue", mode));
         database.Time.Advance(TimeSpan.FromSeconds(31));
         Assert.Null((await CardAsync()).DownloadPercent);
+        await CheckProgressAsync(null);
         await routine.RunAsync(null, token);
         Assert.Equal(61, (await CardAsync()).DownloadPercent);
 
@@ -397,6 +414,7 @@ public sealed class AcquisitionTests
         var processing = await CardAsync();
         Assert.Equal(DownloadState.Completed, processing.ActiveDownloadState);
         Assert.Null(processing.DownloadPercent);
+        await CheckProgressAsync(null, completed: true);
     }
 
     [Fact]

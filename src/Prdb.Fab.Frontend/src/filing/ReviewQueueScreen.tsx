@@ -77,7 +77,6 @@ export function ReviewQueueScreen() {
     }
     await Promise.all([
       queries.invalidateQueries({ queryKey: ['review-queue'] }),
-      queries.invalidateQueries({ queryKey: ['review-queue-count'] }),
       queries.invalidateQueries({ queryKey: ['catalogue'] }),
       queries.invalidateQueries({ queryKey: ['library'] }),
       queries.invalidateQueries({ queryKey: activityKey }),

@@ -19,6 +19,21 @@ before changing the tag — the backup file is deliberately not the whole of it.
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-31
+
+### Changed
+
+- A slim navigation rail leaves more room for Videos. Open **More** for
+  Sites, Actors, Operation log and Status. On phones, **More** also holds
+  the destinations that do not fit on the bottom bar.
+- Video cards group the picture, title and actions together. Only a direct
+  Download has a lime button. Status filters stay in reach as you scroll,
+  and the three card sizes still remember your choice.
+- Search can now show only Videos from favourite Sites or Actors.
+- The navigation shows outstanding Downloads next to the Review queue count.
+  Cards, Dashboard and Downloads show the same progress when SABnzbd has
+  reported a recent percentage. The Download history now includes artwork.
+
 ## [0.30.0] - 2026-12-30
 
 ### Changed

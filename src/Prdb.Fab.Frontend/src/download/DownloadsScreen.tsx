@@ -1,5 +1,7 @@
 import { returnPage, ReturnLink } from '../ui/navigation.tsx'
 import { submissionLabel } from './submission.ts'
+import { Artwork } from '../catalogue/Grid.tsx'
+import { Icon } from '../ui/Icon.tsx'
 import { InfoHelp } from '../ui/InfoHelp.tsx'
 import { Loaded } from '../ui/Loaded.tsx'
 import { PageNotice } from '../ui/PageNotice.tsx'
@@ -171,6 +173,7 @@ function DownloadList({
   const current = Number(answer.page)
   const pages = Math.max(1, Math.ceil(total / Number(answer.pageSize)))
   const counts = answer.counts
+  const all = states.reduce((sum, value) => sum + Number(counts[countKey(value)]), 0)
   const filtered = state !== undefined || indexer !== undefined
   const busy = ask.isPending || action.isPending
   const problem = action.isError
@@ -198,11 +201,21 @@ function DownloadList({
       </div>
 
       <div className={styles.toolbar}>
+        <select
+          aria-label="Filter by state"
+          className={styles.stateSelect}
+          value={state ?? ''}
+          onChange={(event) => setFilter('state', event.target.value)}
+        >
+          <option value="">All Downloads ({all.toLocaleString('en')})</option>
+          {states.map((value) => (
+            <option key={value} value={value}>{value} ({Number(counts[countKey(value)]).toLocaleString('en')})</option>
+          ))}
+        </select>
         <div className={styles.states} role="group" aria-label="Filter by state">
           <StateSegment
             label="All"
-            count={Number(counts.outstanding) + Number(counts.completed) + Number(counts.collected)
-              + Number(counts.failed) + Number(counts.abandoned)}
+            count={all}
             active={state === undefined}
             onSelect={() => setFilter('state', '')}
           />
@@ -221,8 +234,9 @@ function DownloadList({
         {/* An Indexer has no fixed set of values and no symbol to carry, so it
             stays what it was. */}
         <label className={styles.indexer}>
-          Indexer
+          <span>Indexer</span>
           <select
+            aria-label="Indexer"
             id="downloads-indexer"
             name="indexer"
             value={indexer ?? ''}
@@ -352,23 +366,38 @@ function Row({
         to={{ pathname: `/downloads/${download.id}`, search }}
         aria-current={selected ? 'page' : undefined}
       >
-        <StateSymbol state={download.state} />
+        <span className={styles.artwork} aria-hidden="true">
+          {download.artworkId != null
+            ? <Artwork videoId={download.artworkId} title={download.videoTitle} fallbackLabel={download.site ?? undefined} />
+            : <StateSymbol state={download.state} decorative />}
+        </span>
         <span className={styles.rowName}>
-          {download.site && <>
-            <span className={styles.rowSite}>{download.site}</span>
-            <span className={styles.rowSeparator} aria-hidden="true">&rsaquo;</span>
-          </>}
-          <span className={styles.rowTitle} title={download.videoTitle}>{download.videoTitle}</span>
+          <strong className={styles.rowTitle} title={download.videoTitle}>{download.videoTitle}</strong>
+          <span className={styles.rowMeta}>
+            {[download.site, download.indexer.name, download.origin.kind === 'Person' ? 'Manual' : 'Automation'].filter(Boolean).join(' · ')}
+          </span>
           {download.catalogueNotice && <span className={styles.rowNotice}>{download.catalogueNotice}</span>}
         </span>
         <span className={styles.rowSize}>{size(download.size)}</span>
-        <time className={styles.rowWhen} dateTime={download.createdAt} title={date(download.createdAt)}>{shortDate(download.createdAt)}</time>
-        <span className={`${styles.rowState} ${styles.state} ${stateClass(download.state)}`} title={stateDetail(download)}>
-          {rowStatus(download)}
+        <span className={styles.outcome}>
+          <span className={`${styles.rowState} ${stateClass(download.state)}`} title={stateDetail(download)}>
+            <span>{rowStatus(download)}</span>
+            {download.downloadPercent != null && <>
+              <Icon name="download" />
+              {download.downloadPercent}%
+            </>}
+          </span>
+          {download.downloadPercent != null && <Progress value={download.downloadPercent} />}
+          <time className={styles.rowWhen} dateTime={download.createdAt} title={date(download.createdAt)}>{shortDate(download.createdAt)}</time>
         </span>
+        <span className={styles.next} aria-hidden="true">›</span>
       </Link>
     </li>
   )
+}
+
+function Progress({ value }: { value: number | string }) {
+  return <span className={styles.progress} aria-hidden="true"><span style={{ width: `${value}%` }} /></span>
 }
 
 function DownloadBack({ search }: { search: string }) {
@@ -429,7 +458,10 @@ function DownloadDetail({
         <span className={`${styles.state} ${stateClass(download.state)}`}>{download.state}</span>
       </header>
 
-      <p className={styles.stateDetail}>{stateDetail(download)}</p>
+      <p className={styles.stateDetail}>
+        {stateDetail(download)}
+        {download.downloadPercent != null && <> · {download.downloadPercent}%<Progress value={download.downloadPercent} /></>}
+      </p>
       {download.failMessage && <p className={styles.failure}>{download.failMessage}</p>}
 
       <p className={styles.submitted}>{download.submittedName}</p>

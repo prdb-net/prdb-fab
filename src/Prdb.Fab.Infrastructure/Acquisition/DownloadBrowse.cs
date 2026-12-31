@@ -7,7 +7,7 @@ using Prdb.Fab.Infrastructure.Persistence;
 namespace Prdb.Fab.Infrastructure.Acquisition;
 
 /// <summary>The local Download record and its two local-only actions.</summary>
-public sealed class DownloadBrowse(FabDbContext context, DownloadOrigins origins)
+public sealed class DownloadBrowse(FabDbContext context, DownloadOrigins origins, DownloadProgress progress)
 {
     public const int APage = 50;
 
@@ -59,6 +59,7 @@ public sealed class DownloadBrowse(FabDbContext context, DownloadOrigins origins
             {
                 row.Id,
                 row.VideoId,
+                ArtworkId = context.CatalogueVideos.Where(v => v.PrdbId == row.VideoId).Select(v => (long?)v.Id).SingleOrDefault(),
                 Available = context.CatalogueVideos.Where(v => v.PrdbId == row.VideoId).Select(v => (bool?)v.Available).SingleOrDefault(),
                 MergedIntoId = context.CatalogueVideos.Where(v => v.PrdbId == row.VideoId).Select(v => v.MergedIntoId).SingleOrDefault(),
                 VideoTitle = context.CatalogueVideos
@@ -115,7 +116,9 @@ public sealed class DownloadBrowse(FabDbContext context, DownloadOrigins origins
                 row.OutstandingSince,
                 resolvedOrigins[row.Id],
                 row.CreatedAt,
-                Sync.CatalogueAvailability.Notice(row.Available ?? true, row.MergedIntoId)))],
+                Sync.CatalogueAvailability.Notice(row.Available ?? true, row.MergedIntoId),
+                row.State == DownloadState.Outstanding ? progress.Percent(row.Id) : null,
+                row.ArtworkId))],
             indexers,
             wanted,
             APage,
@@ -335,7 +338,9 @@ public sealed record DownloadViewRow(
     DateTimeOffset OutstandingSince,
     DownloadOriginView Origin,
     DateTimeOffset CreatedAt,
-    string? CatalogueNotice = null);
+    string? CatalogueNotice = null,
+    int? DownloadPercent = null,
+    long? ArtworkId = null);
 public sealed record DownloadPage(
     IReadOnlyList<DownloadViewRow> Downloads,
     IReadOnlyList<DownloadIndexer> Indexers,

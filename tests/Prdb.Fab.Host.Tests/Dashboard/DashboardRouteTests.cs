@@ -25,6 +25,8 @@ public sealed class DashboardRouteTests
         using var visitor = application.CreateClient();
         using var response = await visitor.GetAsync("/api/dashboard", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        using var counts = await visitor.GetAsync("/api/dashboard/counts", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, counts.StatusCode);
 
         using var client = await application.SignedInClientAsync();
         var page = await ReadAsync(client);
@@ -65,6 +67,7 @@ public sealed class DashboardRouteTests
 
         var page = await ReadAsync(client);
         Assert.Equal(2, page.Outstanding);
+        Assert.Equal(new Counts(2, 0), await ReadCountsAsync(client));
         Assert.Equal(1, page.AwaitingCollection);
         Assert.Equal(["Pending", "Unknown"], page.ActiveDownloads.Select(item => item.SubmissionState));
         Assert.All(page.ActiveDownloads, item => Assert.Equal("An active Video", item.Title));
@@ -107,6 +110,7 @@ public sealed class DashboardRouteTests
         Assert.Equal(2, page.Wanted);
         Assert.Equal(1, page.HeldWanted);
         Assert.Equal(2, page.WaitingForReview);
+        Assert.Equal(new Counts(page.Outstanding, 2), await ReadCountsAsync(client));
         Assert.Equal(7, page.Outstanding);
         Assert.Equal(5, page.ActiveDownloads.Count);
         Assert.Equal(6, page.Recent.Count);
@@ -115,6 +119,11 @@ public sealed class DashboardRouteTests
         Assert.Equal(["1080p", "720p"], page.Recent[0].Qualities);
         Assert.Equal("Earlier 5", page.Recent[^1].Title);
     }
+
+    private sealed record Counts(int Outstanding, int WaitingForReview);
+
+    private static async Task<Counts> ReadCountsAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<Counts>("/api/dashboard/counts", TestContext.Current.CancellationToken))!;
 
     private static async Task<Overview> ReadAsync(HttpClient client) =>
         (await client.GetFromJsonAsync<Overview>("/api/dashboard", TestContext.Current.CancellationToken))!;

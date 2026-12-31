@@ -220,8 +220,8 @@ export function Card({
       <div className={styles.text}>
         <div className={styles.words}>
           {to
-            ? <Link className={styles.title} title={title} to={to}>{title}</Link>
-            : <button className={styles.title} onClick={onOpen} tabIndex={-1} title={title} type="button">{title}</button>}
+            ? <Link className={styles.title} title={title} to={to}><span>{title}</span></Link>
+            : <button className={styles.title} onClick={onOpen} tabIndex={-1} title={title} type="button"><span>{title}</span></button>}
           <div className={styles.meta}>{meta}</div>
           {note && <div className={styles.note}>{note}</div>}
           {problem}
@@ -380,10 +380,12 @@ function ArtworkResource({
 /** What stands in for a picture there is none of. */
 export function ArtworkFallback({ title, label, className = styles.absent }: { title: string; label?: string; className?: string }) {
   return (
-    <span aria-label={`No artwork available for ${title}`} className={`${className} ${styles.fallback}`} role="img">
-      <span aria-hidden="true" className={styles.monogram}>{(label ?? title).trim().slice(0, 2).toUpperCase()}</span>
-      {label && <span className={styles.fallbackName}>{label}</span>}
-    </span>
+    <span
+      aria-label={`No artwork available for ${title}`}
+      className={`${className} ${styles.fallback}`}
+      data-initials={(label ?? title).trim().slice(0, 2).toUpperCase()}
+      role="img"
+    />
   )
 }
 
@@ -409,6 +411,11 @@ function statusOf(video: DownloadStatus & Pick<VideoCard, 'heldQualities'>, libr
             <span className={styles.downloadName}>Downloading </span>
             <span>{video.downloadPercent}%</span>
           </>}
+        </span>
+      )}
+      {download && video.downloadPercent != null && (
+        <span aria-hidden="true" className={styles.progress}>
+          <span style={{ width: `${video.downloadPercent}%` }} />
         </span>
       )}
     </>

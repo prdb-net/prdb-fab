@@ -13,7 +13,7 @@ import { VideoFilters } from '../catalogue/VideoFilters.tsx'
 import { Icon } from '../ui/Icon.tsx'
 import { useGridQuery } from '../ui/gridQuery.ts'
 import list from '../ui/List.module.css'
-import { Filters, ListPage, ListResults } from '../ui/ListPage.tsx'
+import { Filters, ListOrder, ListPage, ListResults } from '../ui/ListPage.tsx'
 import { choice, useListAddress } from '../ui/paging.ts'
 import { SearchField } from '../ui/SearchField.tsx'
 import { LibraryCardActions } from './LibraryCardActions.tsx'
@@ -75,8 +75,15 @@ export function LibraryScreen() {
 
   const filter = (name: string, value: string) => change({ [name]: value }, { replace: true })
 
+  const order = (
+    <ListOrder label="Sort by" value={sort} onChange={(value) => filter('sort', value === 'FiledAtDescending' ? '' : value)}>
+      {sorts.map((value) => <option key={value} value={value}>{sortLabels[value]}</option>)}
+    </ListOrder>
+  )
+
   return (
     <ListPage
+      order={order}
       busy={library.isFetching}
       count={data && `${total.toLocaleString('en')} ${total === 1 ? 'video' : 'videos'}`}
       title="Library"
@@ -107,30 +114,24 @@ export function LibraryScreen() {
               <option value="no">Not confirmed</option>
               <option value="yes">Confirmed</option>
             </select>
-            <select
-              aria-label="Sort by"
-              className={list.field}
-              name="sort"
-              onChange={(event) => filter('sort', event.target.value === 'FiledAtDescending' ? '' : event.target.value)}
-              value={sort}
-            >
-              {sorts.map((value) => <option key={value} value={value}>{sortLabels[value]}</option>)}
-            </select>
           </Filters>
-          <VideoFilters
-            choices={['Held', 'Outstanding']}
-            filter={inProgress ? 'Outstanding' : 'Held'}
-            choose={(value) => change({ filter: value === 'Outstanding' ? value : null })}
-          >
-            <Link
-              className={list.chip}
-              title="Search the Catalogue for Videos you do not have yet"
-              to={`/search?filter=Available${search ? `&search=${encodeURIComponent(search)}` : ''}`}
-            >
-              Not held <Icon name="external" />
-            </Link>
-          </VideoFilters>
         </div>
+      )}
+      {(hasHeldEntries || filtered) && (
+        <VideoFilters
+          order={order}
+          choices={['Held', 'Outstanding']}
+          filter={inProgress ? 'Outstanding' : 'Held'}
+          choose={(value) => change({ filter: value === 'Outstanding' ? value : null })}
+        >
+          <Link
+            className={list.chip}
+            title="Search the Catalogue for Videos you do not have yet"
+            to={`/search?filter=Available${search ? `&search=${encodeURIComponent(search)}` : ''}`}
+          >
+            Not held <Icon name="external" />
+          </Link>
+        </VideoFilters>
       )}
       {filters.length > 0 && (
         <div aria-label="Active filters" className={styles.activeFilters} role="group">

@@ -113,7 +113,12 @@ function Outstanding({ data }: { data: DashboardState }) {
               <li key={download.id}>
                 <Link to={withReturn(`/downloads/${download.id}`, '/dashboard')}>
                   <strong title={download.title}>{download.title}</strong>
-                  <span title={`Started ${new Date(download.createdAt).toLocaleString()}`}>{submissionLabel(download)}</span>
+                  {download.downloadPercent != null && (
+                    <progress aria-label={`Download progress for ${download.title}`} value={Number(download.downloadPercent)} max={100} />
+                  )}
+                  <span title={`${submissionLabel(download)} · Started ${new Date(download.createdAt).toLocaleString()}`}>
+                    {download.downloadPercent != null ? `${download.downloadPercent}%` : submissionLabel(download)}
+                  </span>
                 </Link>
               </li>
             ))}

@@ -24,6 +24,33 @@ function readSize(): CardSize {
   }
 }
 
+function SizeIcon({ size }: { size: CardSize }) {
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+      {size === 'Compact' && <path d="M2 2h.1M8 2h.1M14 2h.1M2 8h.1M8 8h.1M14 8h.1M2 14h.1M8 14h.1M14 14h.1" strokeLinecap="round" strokeWidth="3.5" />}
+      {size === 'Standard' && <path d="M1.5 1.5h5v5h-5zM9.5 1.5h5v5h-5zM1.5 9.5h5v5h-5zM9.5 9.5h5v5h-5z" />}
+      {size === 'Large' && <path d="M1.5 2h13v4.5h-13zM1.5 9.5h13V14h-13z" />}
+    </svg>
+  )
+}
+
+/** Keep the same order choices next to the size on desktop and the status on phones. */
+export function ListOrder({ label, value, onChange, children }: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  children: ReactNode
+}) {
+  return (
+    <label className={styles.order} title={label}>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+        <path d="M1 4h14M1 8h10M1 12h6" />
+      </svg>
+      <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>{children}</select>
+    </label>
+  )
+}
+
 /** The frame of every list: what it is, how much of it there is, and what acts on all of it. */
 export function ListPage({
   title,
@@ -31,6 +58,7 @@ export function ListPage({
   help,
   count,
   aside,
+  order,
   busy = false,
   children,
 }: {
@@ -40,6 +68,7 @@ export function ListPage({
   /** The size of the list in words, once it is known. */
   count?: ReactNode
   aside?: ReactNode
+  order?: ReactNode
   busy?: boolean
   children: ReactNode
 }) {
@@ -53,30 +82,38 @@ export function ListPage({
     return () => window.removeEventListener('storage', sync)
   }, [])
 
+  function resize(next: CardSize) {
+    setSize(next)
+    try { localStorage.setItem(cardSizeKey, next) } catch { /* Storage is optional. */ }
+  }
+
   return (
     <main aria-busy={busy} className={styles.page} data-card-size={size}>
       {back && <ReturnLink className={styles.back} to={back.to}>← {back.label}</ReturnLink>}
       <header className={styles.heading}>
-        {help ? <InfoHelp heading={heading} label={title}>{help}</InfoHelp> : heading}
-        {count && <span className={styles.count}>{count}</span>}
-        {aside && <div className={styles.aside}>{aside}</div>}
-        <label className={styles.size}>
-          <svg aria-hidden="true" width="17" height="17" viewBox="0 0 16 16" fill="currentColor">
-            <path d="M1 1h6v6H1zM9 1h6v6H9zM1 9h6v6H1zM9 9h6v6H9z" />
-          </svg>
-          <select
-            aria-label="Card size"
-            title="Card size"
-            value={size}
-            onChange={(event) => {
-              const next = event.target.value as CardSize
-              setSize(next)
-              try { localStorage.setItem(cardSizeKey, next) } catch { /* Storage is optional. */ }
-            }}
-          >
-            {sizes.map((name) => <option key={name}>{name}</option>)}
-          </select>
-        </label>
+        <div className={styles.names}>
+          {help ? <InfoHelp heading={heading} label={title}>{help}</InfoHelp> : heading}
+          <div className={styles.summary}>
+            {count && <span aria-live="polite" className={styles.count}>{count}</span>}
+            {aside}
+          </div>
+        </div>
+        <div className={styles.presentation}>
+          {order}
+          <div aria-label="Card size" className={styles.sizes} role="group">
+            {sizes.map((name) => (
+              <button aria-label={name} aria-pressed={size === name} key={name} onClick={() => resize(name)} title={name} type="button">
+                <SizeIcon size={name} />
+              </button>
+            ))}
+          </div>
+          <label className={styles.size} title="Card size">
+            <SizeIcon size={size} />
+            <select aria-label="Card size" value={size} onChange={(event) => resize(event.target.value as CardSize)}>
+              {sizes.map((name) => <option key={name}>{name}</option>)}
+            </select>
+          </label>
+        </div>
       </header>
       {children}
     </main>

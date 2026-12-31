@@ -1,241 +1,200 @@
-/* Standard column counts that divide a page of twenty-four, so that its last row is a
-   full one at every width. */
+/* Pick columns from the actual width of the list, including embedded lists. */
 .grid {
-  --columns: 2;
+  --columns: 4;
   display: grid;
-  gap: 1.25rem 0.65rem;
+  gap: 1.25rem;
   grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
   list-style: none;
   margin: 0;
   padding: 0;
 }
+.portraits { --columns: 6; }
+@container (min-width: 90.625rem) {
+  .grid { --columns: 5; }
+  .portraits { --columns: 8; }
+}
+@container (max-width: 61.25rem) {
+  .grid { --columns: 3; gap: 1.125rem .9375rem; }
+  .portraits { --columns: 4; }
+}
+@container (max-width: 42.5rem) {
+  .grid { --columns: 2; gap: 1rem .8125rem; }
+  .portraits { --columns: 3; }
+}
+@container (max-width: 29.375rem) {
+  .grid { gap: 1rem .625rem; }
+  .portraits { --columns: 2; }
+}
+@container (max-width: 20rem) {
+  .grid { --columns: 1; }
+}
+
+:global([data-card-size='Compact']) .grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.875rem), 1fr));
+  gap: 1rem .625rem;
+}
+:global([data-card-size='Compact']) .portraits {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.25rem), 1fr));
+}
+:global([data-card-size='Large']) .grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21.5625rem), 1fr));
+}
+:global([data-card-size='Large']) .portraits {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+}
 
 .card {
+  background: var(--surface-raised);
+  border-radius: var(--card-radius);
+  box-shadow: 0 0 0 1px #ffffff10, 0 3px 8px #0001;
+  container: card / inline-size;
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
   min-width: 0;
 }
 
-.visual {
-  container-type: inline-size;
-  position: relative;
-  transition: transform 160ms ease;
+.card:hover, .card:focus-within {
+  box-shadow: 0 0 0 1px var(--line-strong), 0 6px 20px #0002;
 }
 
-.visual:has(.opener:hover) {
-  transform: translateY(-2px);
-}
-
-/* The way into a Preview or a page of its own. A control rather than a click
-   handler on a span, so a keyboard reaches it and a screen reader names it. */
+.visual { position: relative; }
 .opener {
-  scroll-margin-block: calc(var(--nav-top, 0px) + 1rem) calc(var(--nav-bottom, 0px) + 4rem);
   background: none;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--card-radius) var(--card-radius) 0 0;
   color: inherit;
   cursor: pointer;
   display: block;
   padding: 0;
-  text-align: left;
   text-decoration: none;
   width: 100%;
 }
 
-/*
-  The box is the layout, and the picture is only what goes in it. ADR 0030
-  fetches artwork on sight, so a card may be drawn before its image exists, may
-  be drawn for a video that has none, and may have one that never arrives — and
-  none of those three may move the card beside it.
-*/
+.card :is(a, button) {
+  scroll-margin-block: calc(var(--nav-top, 0px) + 4rem) calc(var(--nav-bottom, 0px) + 4rem);
+}
+
+/* Keep the frame stable before an image loads and when it is unavailable. */
 .frame {
   align-items: center;
   aspect-ratio: 16 / 9;
-  background: var(--surface-raised);
-  border-radius: 8px;
+  background: var(--surface-soft);
+  border-radius: var(--radius);
   display: flex;
   justify-content: center;
   overflow: hidden;
 }
+.card .frame { border-radius: var(--card-radius) var(--card-radius) 0 0; }
+.portraits .frame { aspect-ratio: 4 / 5; }
+.image { height: 100%; object-fit: cover; width: 100%; }
+.portraits .image { object-position: center top; }
 
-.portraits .frame {
-  aspect-ratio: 4 / 5;
+@media (prefers-reduced-motion: no-preference) {
+  .arriving { animation: arrive 200ms ease; }
+  .image { transition: transform .25s ease; }
+  .opener:hover .image { transform: scale(1.04); }
 }
+@keyframes arrive { from { opacity: 0; } }
 
-.image {
-  height: 100%;
-  object-fit: cover;
-  width: 100%;
-}
-
-.portraits .image {
-  object-position: center top;
-}
-
-.arriving {
-  animation: arrive 200ms ease;
-}
-
-@keyframes arrive {
-  from { opacity: 0; }
-}
-
-/* Read over the picture, and never in the way of the click on it. */
+/* The picture is a single target below the status labels and the Wanted button. */
 .facts {
-  align-items: end;
+  --offset: .5625rem;
   display: grid;
-  font-size: 0.7rem;
-  font-weight: 650;
-  gap: 0.15rem;
+  gap: .15rem;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: 1fr auto;
-  inset: .4rem;
-  justify-content: space-between;
-  line-height: 1.5;
+  inset: 0;
+  padding: var(--offset);
+  line-height: 1.28;
+  font-size: .6875rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
   pointer-events: none;
   position: absolute;
 }
 
-.facts > span {
+.held, .downloading, .runtime {
   align-items: center;
   background: var(--overlay);
   border-radius: 5px;
-  color: var(--text);
+  color: white;
   display: inline-flex;
-  gap: .2rem;
-  justify-self: start;
-  padding: 0.05rem 0.4rem;
+  gap: .25rem;
+  place-self: end start;
+  padding: .25rem .4375rem;
   white-space: nowrap;
+  backdrop-filter: blur(8px);
 }
-
-.facts svg {
-  height: .85rem;
-  stroke-width: 2.5;
-  width: .85rem;
-}
-
-.facts > .held {
+.facts svg { height: .8125rem; stroke-width: 2.3; width: .8125rem; }
+.held {
   align-self: start;
-  background: var(--good-surface);
-  color: var(--good-text);
+  background: #102c23eb;
+  color: #b4f5d8;
   grid-area: 1 / 1 / 2 / -1;
-  max-width: calc(100% - 2.85rem);
+  max-width: calc(100% - 2.5rem);
 }
-
-.heldLabel::after {
-  content: ' ·';
-}
-
-.quality {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.facts > .downloading {
-  background: var(--info-surface);
-  color: var(--info-text);
-  font-variant-numeric: tabular-nums;
+.heldLabel::after { content: ' ·'; }
+.quality { overflow: hidden; text-overflow: ellipsis; }
+.downloading {
+  background: #162841eb;
+  color: #c2ddff;
   grid-area: 2 / 1;
 }
-
-.facts > .downloading[data-unknown='true'] {
-  background: var(--surface);
-  color: var(--warn-text);
+.downloading[data-unknown='true'] { background: var(--surface); color: var(--warn-text); }
+.runtime { grid-area: 2 / 2; justify-self: end; }
+.progress {
+  background: #0e111799;
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
 }
-
-.facts > .runtime {
-  grid-area: 2 / 2;
-  justify-self: end;
-}
-
-@container (max-width: 14.5rem) {
-  .downloadName {
-    clip-path: inset(50%);
-    height: 1px;
-    overflow: hidden;
-    position: absolute;
-    width: 1px;
-  }
-}
-
-@container (max-width: 12.5rem) {
-  .facts > .held:has(.heldLabel) {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    line-height: 1.35;
-    padding-block: .15rem;
-    row-gap: 0;
-  }
-  .heldLabel::after { content: none; }
-  .heldLabel + .quality { grid-column: 2; }
-  .facts > .downloading:not(:has(.downloadName)) svg { display: none; }
-  .facts > .downloading, .facts > .runtime { padding-inline: .25rem; }
-}
+.progress span { display: block; height: 100%; background: var(--info-text); }
 
 .text {
   align-items: flex-start;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: .125rem;
+  padding: .75rem .8125rem;
 }
-
-.words {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  gap: 0.15rem;
-  min-width: 0;
-}
-
-/* Two lines, then an ellipsis: a long title must not make its card taller than
-   the rest of the row. */
+.words { display: flex; flex: 1 1 0; flex-direction: column; gap: .25rem; min-width: 0; }
 .title {
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
   background: none;
   border: 0;
   color: var(--text);
   cursor: pointer;
-  display: -webkit-box;
-  font-size: 0.9rem;
-  font-weight: 600;
-  line-height: 1.3;
-  overflow: hidden;
+  display: block;
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: -.02em;
+  line-height: 1.28;
   overflow-wrap: anywhere;
   padding: 0;
   text-align: left;
   text-decoration: none;
 }
 
-.title:hover {
-  text-decoration: underline;
+/* WebKit needs the line clamp on the text inside the button. */
+.title span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
-
+.title:hover { color: var(--accent); }
 .meta {
   color: var(--text-quiet);
   display: flex;
-  font-size: 0.78rem;
+  font-size: .78125rem;
+  line-height: 1.4;
   min-width: 0;
-}
-
-.meta > * {
-  flex: none;
-}
-
-.meta > * + *::before {
-  content: '·';
-  margin-inline: 0.35rem;
-}
-
-.meta > .site {
-  flex: 0 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
+.meta time { color: var(--text-muted); flex: none; }
+.meta > * + *::before { content: '·'; margin-inline: .4375rem; }
+.site { overflow: hidden; text-overflow: ellipsis; }
 
+.note, .downloadProblem { overflow-wrap: anywhere; }
 .note {
   color: var(--warn-text);
   font-size: 0.75rem;
@@ -254,8 +213,28 @@
   text-underline-offset: .15em;
 }
 
-.cardActions {
-  margin-top: auto;
+.cardActions { margin-top: auto; padding: 0 .8125rem .8125rem; }
+@container card (max-width: 15.5rem) {
+  .facts { --offset: .375rem; font-size: .65625rem; }
+  .held, .downloading, .runtime { padding: .1875rem .3125rem; }
+  .downloadName { clip-path: inset(50%); position: absolute; width: 1px; height: 1px; overflow: hidden; }
+}
+@container card (max-width: 14.125rem) {
+  .text { padding: .625rem; }
+  .cardActions { padding: 0 .625rem .625rem; }
+  .title { font-size: .90625rem; }
+  .meta { font-size: .75rem; }
+  .meta > * + *::before { margin-inline: .3125rem; }
+}
+@container card (max-width: 12.25rem) {
+  .heldLabel { clip-path: inset(50%); position: absolute; width: 1px; height: 1px; overflow: hidden; }
+  .facts { font-size: .625rem; }
+  .downloading:not(:has(.downloadName)) svg { display: none; }
+}
+@container card (max-width: 11.4375rem) {
+  .text { padding: .5rem .5rem .625rem; }
+  .cardActions { padding: 0 .5rem .625rem; }
+  .meta { font-size: .71875rem; }
 }
 
 /* What is behind every frame, and what is left showing when nothing loads. */
@@ -267,35 +246,24 @@
   align-items: center;
   background: linear-gradient(135deg, var(--surface-raised), var(--surface-soft));
   display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
   height: 100%;
   justify-content: center;
   min-width: 0;
-  padding: 1rem;
   width: 100%;
 }
 
-.monogram {
+.fallback::before {
+  content: attr(data-initials);
   color: var(--accent);
-  font-size: 2.2rem;
+  font-size: min(2.2rem, 24cqi);
   font-weight: 700;
   letter-spacing: -0.06em;
   line-height: 1;
   opacity: 0.65;
 }
 
-.fallbackName {
-  color: var(--text-quiet);
-  font-size: 0.8rem;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .lineLoading {
-  background: var(--surface-raised);
+  background: var(--surface-soft);
   border-radius: 4px;
   height: 0.8rem;
   width: 85%;
@@ -303,50 +271,4 @@
 
 .lineLoading + .lineLoading {
   width: 50%;
-}
-
-
-@media (min-width: 37.51rem) and (max-width: 67.49rem) {
-  .grid { --columns: 3; gap: 1.4rem 0.85rem; }
-  .portraits { --columns: 4; }
-}
-
-@media (min-width: 67.5rem) and (max-width: 97.49rem) {
-  .grid { --columns: 4; gap: 1.4rem 0.85rem; }
-  .portraits { --columns: 6; }
-}
-
-@media (min-width: 97.5rem) {
-  .grid { --columns: 6; gap: 1.4rem 0.85rem; }
-  .portraits { --columns: 8; }
-}
-
-/* Compact adds columns only when the card still has room for its controls. */
-:global([data-card-size='Compact']) .grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
-  gap: 1rem .65rem;
-}
-:global([data-card-size='Compact']) .card { gap: .3rem; }
-:global([data-card-size='Compact']) .title {
-  display: block;
-  max-width: 100%;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: .85rem;
-}
-:global([data-card-size='Compact']) .portraits {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.25rem), 1fr));
-}
-:global([data-card-size='Large']) .grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
-}
-:global([data-card-size='Large']) .portraits {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
-}
-@container (max-width: 20.7rem) {
-  .grid { --columns: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .visual { transition: none; }
-  .arriving { animation: none; }
 }
