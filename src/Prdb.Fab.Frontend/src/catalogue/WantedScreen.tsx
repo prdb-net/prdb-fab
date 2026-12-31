@@ -2,7 +2,7 @@ import { listWanted, type CatalogueVideoFilter, type WantedVideoSort } from '../
 import { AutopilotPanel } from '../settings/AutopilotPanel.tsx'
 import { useGridQuery } from '../ui/gridQuery.ts'
 import list from '../ui/List.module.css'
-import { ListPage } from '../ui/ListPage.tsx'
+import { ListOrder, ListPage } from '../ui/ListPage.tsx'
 import { choice, useListAddress } from '../ui/paging.ts'
 import { SearchField } from '../ui/SearchField.tsx'
 import { VideoResults } from './ContextBrowse.tsx'
@@ -55,8 +55,15 @@ export function WantedScreen() {
   const total = Number(wanted.data?.total ?? 0)
   const narrowed = Boolean(search) || filter !== 'All'
 
+  const order = (
+    <ListOrder label="Sort Wanted videos" value={sort} onChange={(value) => change({ sort: value === 'WantedDescending' ? null : value })}>
+      {sorts.map((value) => <option key={value} value={value}>{sortLabels[value]}</option>)}
+    </ListOrder>
+  )
+
   return (
     <ListPage
+      order={order}
       aside={<SyncControl surface="wanted" />}
       busy={wanted.isFetching}
       count={wanted.data && `${total.toLocaleString('en')} ${total === 1 ? 'video' : 'videos'}`}
@@ -80,19 +87,12 @@ export function WantedScreen() {
 
       {/* Nothing to narrow, until there is a list or a filter to take off it. */}
       {(total > 0 || narrowed) && (
-        <div className={list.controls}>
-          <SearchField apply={(value) => change({ search: value })} label="Search Wanted" value={search} />
-          <select
-            aria-label="Sort Wanted videos"
-            className={list.field}
-            name="sort"
-            onChange={(event) => change({ sort: event.target.value === 'WantedDescending' ? null : event.target.value })}
-            value={sort}
-          >
-            {sorts.map((value) => <option key={value} value={value}>{sortLabels[value]}</option>)}
-          </select>
-          <VideoFilters choices={filters} filter={filter} />
-        </div>
+        <>
+          <div className={list.controls}>
+            <SearchField apply={(value) => change({ search: value })} label="Search Wanted" value={search} />
+          </div>
+          <VideoFilters choices={filters} filter={filter} order={order} />
+        </>
       )}
 
       <VideoResults includeSite

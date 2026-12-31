@@ -237,6 +237,10 @@ app.MapGet("/api/dashboard", async (DashboardOverview dashboard, CancellationTok
     TypedResults.Ok(await dashboard.ReadAsync(cancellationToken)))
     .WithTags("Dashboard");
 
+app.MapGet("/api/dashboard/counts", async (DashboardOverview dashboard, CancellationToken cancellationToken) =>
+    TypedResults.Ok(await dashboard.CountsAsync(cancellationToken)))
+    .WithTags("Dashboard");
+
 app.MapBackup();
 
 // ADR 0036: routing happens in the browser, so unknown paths return index.html

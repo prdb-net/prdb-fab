@@ -11,14 +11,13 @@ import {
   type WhatsNewPage,
 } from '../api/client.ts'
 import { useGridQuery } from '../ui/gridQuery.ts'
-import { Icon } from '../ui/Icon.tsx'
 import list from '../ui/List.module.css'
-import { ListPage } from '../ui/ListPage.tsx'
+import { ListOrder, ListPage } from '../ui/ListPage.tsx'
 import { choice, useListAddress } from '../ui/paging.ts'
 import { VideoResults } from './ContextBrowse.tsx'
 import { arrivalsKey, whatsNewKey } from './state.ts'
 import { quickFilters } from './videoChoices.ts'
-import { VideoFilters } from './VideoFilters.tsx'
+import { FavouritesFilter, VideoFilters } from './VideoFilters.tsx'
 import styles from './WhatsNewScreen.module.css'
 
 const filters = [...quickFilters, 'DownloadReady'] as const
@@ -67,12 +66,20 @@ export function WhatsNewScreen() {
       .catch(() => undefined)
   }, [cache, videoId, createdAt])
 
+  const order = (compact = false) => (
+    <ListOrder label="Order" value={latest ? 'latest' : 'added'} onChange={(value) => change({ order: value === 'latest' ? 'latest' : null })}>
+      <option value="added">{compact ? 'Date added' : 'Recently added'}</option>
+      <option value="latest">{compact ? 'Release date' : 'Latest releases'}</option>
+    </ListOrder>
+  )
+
   return (
     <ListPage
+      order={order()}
       aside={newCount > 0 && (whole
-        ? <span className={styles.arrivals}>{newCount.toLocaleString('en')} new across the Catalogue since your last visit</span>
+        ? <span className={styles.arrivals}>{newCount.toLocaleString('en')} new since your last visit</span>
         : <Link className={styles.arrivals} title="Show every Video, newest first" to="/">
-            {newCount.toLocaleString('en')} new across the Catalogue · View all
+            {newCount.toLocaleString('en')} new · View all
           </Link>)}
       busy={videos.isFetching}
       count={videos.data && !videos.isPlaceholderData && [
@@ -82,37 +89,9 @@ export function WhatsNewScreen() {
       ].filter(Boolean).join(' ')}
       title="What’s new"
     >
-      <div className={list.controls}>
-        <div aria-label="Order" className={list.segmented} role="group">
-          <button
-            aria-pressed={!latest}
-            onClick={() => change({ order: null })}
-            title="As prdb added them, older Videos included"
-            type="button"
-          >
-            Recently added
-          </button>
-          <button
-            aria-pressed={latest}
-            onClick={() => change({ order: 'latest' })}
-            title="By release date"
-            type="button"
-          >
-            Latest releases
-          </button>
-        </div>
-        <VideoFilters choices={filters} filter={filter}>
-          <button
-            aria-pressed={favourites}
-            className={list.chip}
-            onClick={() => change({ favourites: favourites ? null : 'true' })}
-            title="Videos from your favourite Sites or Actors"
-            type="button"
-          >
-            <Icon name="favourite" /> Favourites
-          </button>
-        </VideoFilters>
-      </div>
+      <VideoFilters choices={filters} filter={filter} order={order(true)}>
+        <FavouritesFilter active={favourites} />
+      </VideoFilters>
       <VideoResults includeSite
         keepCard={filter === 'DownloadReady' || filter === 'Available'}
         empty={<>

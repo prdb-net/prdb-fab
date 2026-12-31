@@ -54,8 +54,8 @@ function SiteDirectory() {
           scope={scope}
           scopes={['Favourites', 'All', 'Ignored']}
         />
-        <VideoFilters filter={filter} />
       </div>
+      <VideoFilters filter={filter} />
       <ListResults
         empty={(
           <DirectoryEmpty

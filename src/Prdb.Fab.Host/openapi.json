@@ -849,6 +849,25 @@
         }
       }
     },
+    "/api/dashboard/counts": {
+      "get": {
+        "tags": [
+          "Dashboard"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NavigationCounts"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/access/state": {
       "get": {
         "tags": [
@@ -6162,7 +6181,8 @@
           "title",
           "submissionState",
           "lastSabnzbdStatus",
-          "createdAt"
+          "createdAt",
+          "downloadPercent"
         ],
         "type": "object",
         "properties": {
@@ -6185,6 +6205,15 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "downloadPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -7000,6 +7029,24 @@
               "null",
               "string"
             ]
+          },
+          "downloadPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "artworkId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -8342,6 +8389,31 @@
           },
           "results": {
             "$ref": "#/components/schemas/ManualSearchResultCounts"
+          }
+        }
+      },
+      "NavigationCounts": {
+        "required": [
+          "outstanding",
+          "waitingForReview"
+        ],
+        "type": "object",
+        "properties": {
+          "outstanding": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "waitingForReview": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 using Prdb.Fab.Core.Acquisition;
 using Prdb.Fab.Core.Filing;
+using Prdb.Fab.Infrastructure.Acquisition;
 using Prdb.Fab.Infrastructure.Filing;
 using Prdb.Fab.Infrastructure.Persistence;
 using Prdb.Fab.Infrastructure.Sync;
@@ -9,8 +10,13 @@ using Prdb.Fab.Infrastructure.Sync;
 namespace Prdb.Fab.Infrastructure.Dashboard;
 
 /// <summary>A local read of work in progress and recent arrivals. Opening it schedules no work.</summary>
-public sealed class DashboardOverview(FabDbContext context, TimeProvider time)
+public sealed class DashboardOverview(FabDbContext context, TimeProvider time, DownloadProgress progress)
 {
+    // The navigation only needs the two counts, even on pages that stay open for hours.
+    public async Task<NavigationCounts> CountsAsync(CancellationToken cancellationToken) => new(
+        await context.Downloads.CountAsync(row => row.State == DownloadState.Outstanding, cancellationToken),
+        await context.ReviewWaiting().CountAsync(cancellationToken));
+
     public async Task<DashboardState> ReadAsync(CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
@@ -25,13 +31,15 @@ public sealed class DashboardOverview(FabDbContext context, TimeProvider time)
             .OrderByDescending(row => row.CreatedAt)
             .ThenByDescending(row => row.Id)
             .Take(5)
-            .Select(row => new DashboardDownload(
+            .Select(row => new
+            {
                 row.Id,
-                context.CatalogueVideos.Where(video => video.PrdbId == row.VideoId)
+                Title = context.CatalogueVideos.Where(video => video.PrdbId == row.VideoId)
                     .Select(video => video.Title).SingleOrDefault() ?? "Unknown Video",
                 row.SubmissionState,
                 row.LastSabnzbdStatus,
-                row.CreatedAt))
+                row.CreatedAt,
+            })
             .ToListAsync(cancellationToken);
 
         // A Wanted membership is unique per Video. Several held Qualities
@@ -48,7 +56,8 @@ public sealed class DashboardOverview(FabDbContext context, TimeProvider time)
         return new DashboardState(
             counts.GetValueOrDefault(DownloadState.Outstanding),
             counts.GetValueOrDefault(DownloadState.Completed),
-            active,
+            [.. active.Select(row => new DashboardDownload(
+                row.Id, row.Title, row.SubmissionState, row.LastSabnzbdStatus, row.CreatedAt, progress.Percent(row.Id)))],
             await context.ReviewWaiting().CountAsync(cancellationToken),
             wanted?.Total ?? 0,
             wanted?.Held ?? 0,
@@ -109,6 +118,8 @@ public sealed class DashboardOverview(FabDbContext context, TimeProvider time)
     }
 }
 
+public sealed record NavigationCounts(int Outstanding, int WaitingForReview);
+
 public sealed record DashboardState(
     int Outstanding,
     int AwaitingCollection,
@@ -120,7 +131,8 @@ public sealed record DashboardState(
     IReadOnlyList<DownloadDay> DownloadsByDay);
 
 public sealed record DashboardDownload(
-    Guid Id, string Title, DownloadSubmissionState SubmissionState, string? LastSabnzbdStatus, DateTimeOffset CreatedAt);
+    Guid Id, string Title, DownloadSubmissionState SubmissionState, string? LastSabnzbdStatus, DateTimeOffset CreatedAt,
+    int? DownloadPercent);
 
 public sealed record DashboardArrival(
     Guid VideoId, long ArtworkId, string Title, string? Site, DateTimeOffset FiledAt,

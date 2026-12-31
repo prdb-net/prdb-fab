@@ -16,13 +16,18 @@ Scroll near the end of a grid to load more cards. **Load more** also works
 with the keyboard. If the next read fails, the cards you have stay in place
 and **Try again** repeats that read. A shared link opens at the saved section
 of the list. **Back to start** keeps the same search and filters.
-When the filters scroll out of sight, the floating arrow takes you back
-to them. On narrow screens the arrow appears above the navigation bar.
+The status filters stay at the top as you scroll if the screen is tall
+enough. Use the floating arrow to return to the full controls. On phones
+the arrow appears above the navigation bar, and you can choose the status
+and card size from menus.
 
 Choose **In Library** for Videos you hold, **In progress** for queued,
 downloading and processing Videos, or **Not held** for Videos you neither
 hold nor have on the way. A Video can match both of the first two filters.
-Select the active filter again to clear it. The counts in Sites and Actors
+Select **All videos** to clear the status filter, or click the active
+filter button again. On **What's new** and **Search**, **Favourites** limits
+the results to Videos from your favourite Sites or Actors.
+The counts in Sites and Actors
 follow the filter, and opening a card carries that choice into its Videos.
 Inside the Library, **In progress** shows additional copies on their way.
 **Not held** opens Search with the same title text.
@@ -42,8 +47,9 @@ and how many others you have. If another version is on its way, both marks
 stay visible. To request a specific alternative, open the card menu and
 choose **Find another Release**.
 
-When SABnzbd reports a percentage, you can see it on the picture and in
-Preview. A full 100% still means the file may need processing. Open the
+When SABnzbd reports a percentage, you can see it on the picture, in
+Preview, on the Dashboard and in Downloads. A full 100% still means the
+file may need processing. Open the
 warning on a card to inspect the failed Download or go straight to the
 file in the Review queue. In the queue's Video picker, status filters
 apply to loaded results. If a batch has no matches, use **Load more**

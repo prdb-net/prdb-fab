@@ -150,8 +150,8 @@ export function ContextPage({
       {detail}
       <div className={list.controls}>
         <SearchField apply={setSearch} label={`Search videos of ${title}`} placeholder="Search video titles…" value={search} />
-        <VideoFilters filter={filter} />
       </div>
+      <VideoFilters filter={filter} />
       {children}
     </ListPage>
   )

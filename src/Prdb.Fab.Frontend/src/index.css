@@ -4,52 +4,51 @@
   lives in a .module.css beside the component that uses it.
 */
 :root {
-  --accent-soft: #21364d;
-  --surface-soft: #242d3b;
-  --surface: #12161d;
-  --surface-raised: #1a202a;
-  --border: #303b4b;
-  --text: #edf1f7;
-  --text-quiet: #a4afbf;
-  --accent: #83bfff;
-  --ok: #6fbf73;
-  --bad: #d9736b;
+  --surface: #0e1114;
+  --chrome: #13171b;
+  --surface-raised: #191e23;
+  --surface-soft: #242b32;
+  --border: #303842;
+  --line-strong: #4a5663;
+  --text: #f2f5f7;
+  --text-quiet: #acb7c5;
+  --text-muted: #98a6b5;
 
-  /* Lighter than its neighbour, for the pointer being over it or for an edge
-     that has to be seen against a raised surface. */
-  --accent-bright: #a5d0ff;
-  --line-strong: #4b5768;
+  --accent: #d1f86d;
+  --accent-bright: #ddfa92;
+  --accent-soft: #28311f;
+  --accent-line: #809747;
+  --on-accent: #18220a;
+  --ok: #88e2c4;
+  --bad: #ff9a96;
 
-  /* A tone as text, as the ground under that text, and as the edge around it. */
-  --good-text: #a5ecd0;
-  --good-surface: #132f28;
+  /* Status colours mean the same thing on cards, in the queue and on the Dashboard. */
+  --good-text: #88e2c4;
+  --good-surface: #102c23;
   --good-line: #37816a;
-  --info-text: #b6d8f4;
-  --info-surface: #182b3d;
+  --info-text: #84c3ff;
+  --info-surface: #162841;
   --info-line: #376b96;
-  --warn-text: #e8bd79;
-  --bad-text: #f1a29c;
+  --warn-text: #ffca74;
+  --bad-text: #ff9a96;
   --bad-surface: #402321;
-  --bad-line: #6f3935;
-
-  /* The navigation, one step behind the page. */
-  --chrome: #111317;
-
-  /* Under text that lies on a picture, and under anything that floats. */
-  --overlay: #0b0f15c7;
+  --bad-line: #874540;
+  --overlay: #14141cd9;
   --shadow: #0000006b;
 
-  --page-width: 110rem;
-  --page-inset: clamp(1rem, 2vw, 1.5rem);
-  --page-padding: clamp(1rem, 2vw, 1.75rem) var(--page-inset) 3rem;
+  --display-font: Bahnschrift, 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --mono-font: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --page-width: 112.5rem;
+  --page-inset: clamp(1.125rem, 2.3vw, 2.5rem);
+  --page-padding: var(--page-inset) var(--page-inset) 3rem;
   --panel-width: 94rem;
   --badge-size: .78rem;
   --badge-padding: .16rem .55rem;
-  --control-height: 2.75rem;
-  --control-size: .88rem;
-
-  --gap: 0.75rem;
-  --radius: 10px;
+  --control-height: 2.375rem;
+  --control-size: .825rem;
+  --gap: .75rem;
+  --radius: 7px;
+  --card-radius: 14px;
 
   color-scheme: dark;
 }
@@ -62,7 +61,8 @@ body {
   margin: 0;
   background: var(--surface);
   color: var(--text);
-  font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font: 14px/1.45 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 button {
@@ -121,15 +121,19 @@ a {
   color: var(--text-quiet);
 }
 
-body { -webkit-font-smoothing: antialiased; }
-h1 { font-size: clamp(1.55rem, 2.25vw, 1.95rem); line-height: 1.2; letter-spacing: -.04em; }
+h1 { font: 650 1.875rem/1.14 var(--display-font); letter-spacing: -.035em; overflow-wrap: anywhere; }
 h2 { letter-spacing: -.02em; }
 input, select, textarea { font: inherit; }
 button, a, input, select, textarea, summary { -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 button:disabled { cursor: default; }
-::selection { background: var(--accent-soft); color: var(--text); }
-@media (max-width:600px) {
-  :root { --field-size: 1rem; }
+::selection { background: var(--accent); color: var(--on-accent); }
+@media (width < 40rem) {
+  :root {
+    --page-inset: .8125rem;
+    --page-padding: 1.125rem var(--page-inset) 2rem;
+    --control-height: 2.5rem;
+    --field-size: 1rem;
+  }
   input, select, textarea { font-size: 16px; }
 }

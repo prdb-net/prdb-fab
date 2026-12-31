@@ -90,6 +90,7 @@ export function CardActions({
           </button>
         ) : (
           <Link aria-label={`${destination.label}: ${video.title}`} className={styles.primary} to={destination.to}>
+            <Icon name={video.activeDownloadId ? 'download' : held ? 'library' : 'search'} />
             <span>{destination.label}</span>
           </Link>
         )}

@@ -94,7 +94,7 @@ export type ReviewQueueEntry = Schema['ReviewQueueEntry']
 export type ReviewQueueGroup = Schema['ReviewQueueGroup']
 export type ReviewProposal = Schema['ReviewProposal']
 export type ReviewConfirmVerdict = Schema['ReviewConfirmVerdict']
-export type ReviewQueueCount = Schema['ReviewQueueCount']
+export type NavigationCounts = Schema['NavigationCounts']
 export type ReviewVideo = Schema['ReviewVideo']
 export type ReviewVideoSearchPage = Schema['ReviewVideoSearchPage']
 export type ReviewSelectionPreview = Schema['ReviewSelectionPreview']
@@ -708,8 +708,8 @@ export async function readReviewQueue(filters: {
   )
 }
 
-export async function readReviewQueueCount(): Promise<ReviewQueueCount> {
-  return json<ReviewQueueCount>(await fetch('/api/review-queue/count'))
+export async function readNavigationCounts(): Promise<NavigationCounts> {
+  return json<NavigationCounts>(await fetch('/api/dashboard/counts'))
 }
 
 export async function searchReviewVideos(

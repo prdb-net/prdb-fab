@@ -54,8 +54,8 @@ function ActorDirectory() {
       <div className={list.controls}>
         <SearchField apply={(value) => change({ search: value })} label="Search Actors" value={search} />
         <ScopeControl choose={(value) => change({ scope: value === 'All' ? 'all' : null })} of="Actors" scope={scope} scopes={['Favourites', 'All']} />
-        <VideoFilters filter={filter} />
       </div>
+      <VideoFilters filter={filter} />
       <ListResults
         empty={<DirectoryEmpty noun="Actor" scope={scope} showAll={() => change({ scope: 'all' })} />}
         loading={<CardGridLoading portraits />}

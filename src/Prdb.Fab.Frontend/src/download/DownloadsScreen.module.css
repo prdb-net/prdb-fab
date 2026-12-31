@@ -1,6 +1,7 @@
 .screen {
   margin: 0 auto;
-  max-width: var(--panel-width);
+  max-width: var(--page-width);
+  container-type: inline-size;
   padding: var(--page-padding);
 }
 
@@ -8,13 +9,12 @@
   align-items: center;
   flex-wrap: wrap;
   display: flex;
-  gap: 1rem;
-  justify-content: space-between;
+  gap: .5rem 1rem;
   margin-bottom: 1rem;
 }
 
 .heading > div:first-child {
-  flex: 1 1 12rem;
+  flex: 0 1 auto;
   min-width: 0;
 }
 
@@ -28,15 +28,7 @@
   margin-top: 0.15rem;
 }
 
-.total {
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--text-quiet);
-  flex: none;
-  font-size: 0.82rem;
-  padding: 0.25rem 0.65rem;
-}
+.total { color: var(--text-quiet); font: .75rem var(--mono-font); }
 
 .toolbar {
   align-items: center;
@@ -57,16 +49,17 @@
 
 .segment {
   align-items: center;
-  min-height: var(--control-height);
-  background: var(--surface-raised);
+  min-height: 2.125rem;
+  background: transparent;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 5px;
   color: var(--text-quiet);
   cursor: pointer;
   display: flex;
-  font-size: 0.82rem;
-  gap: 0.35rem;
-  padding: 0.32rem 0.7rem 0.32rem 0.55rem;
+  font-size: .75rem;
+  font-weight: 550;
+  gap: .3125rem;
+  padding: .32rem .55rem;
 }
 
 .segment:hover {
@@ -75,9 +68,9 @@
 }
 
 .segmentActive {
-  background: var(--info-surface);
-  border-color: var(--info-line);
-  color: var(--info-text);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
   font-weight: 650;
 }
 
@@ -90,27 +83,27 @@
 }
 
 .indexer {
-  align-items: center;
   color: var(--text-quiet);
   display: flex;
-  font-size: 0.75rem;
-  font-weight: 650;
-  gap: 0.45rem;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  align-items: center;
+  gap: .5rem;
+  font-size: .8125rem;
+  max-width: 100%;
 }
-
-.indexer select {
-  font-size: var(--field-size, var(--control-size));
-  min-height: var(--control-height);
-  background: var(--surface-raised);
+.stateSelect { display: none; }
+.stateSelect, .indexer select {
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 5px;
   color: var(--text);
-  font-weight: 400;
-  min-width: 11rem;
-  padding: 0.4rem 2rem 0.4rem 0.6rem;
-  text-transform: none;
+  cursor: pointer;
+  font-size: .8125rem;
+  font-weight: 550;
+  min-height: 2.125rem;
+  min-width: 0;
+  max-width: 15rem;
+  padding: .375rem .5rem;
+  text-overflow: ellipsis;
 }
 
 /* Nothing is offered until something is selected; the bar then says how many
@@ -177,119 +170,97 @@
 
 .list {
   container-type: inline-size;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
   display: flex;
   flex-direction: column;
+  gap: .5rem;
   list-style: none;
   margin: 0;
-  overflow: hidden;
   padding: 0;
 }
 
 .row {
-  align-items: center;
-  border-bottom: 1px solid var(--border);
   display: flex;
-  gap: 0.25rem;
-  min-width: 0;
-  padding-left: 0.5rem;
-}
-
-.row:last-child {
-  border-bottom: none;
-}
-
-.row:hover {
+  align-items: center;
   background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  min-width: 0;
+  padding-left: .875rem;
 }
-
+.row:hover { border-color: var(--line-strong); }
 .rowSelected {
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface-raised));
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface-raised));
   box-shadow: inset 3px 0 0 var(--accent);
 }
-
 .rowCheckbox {
   accent-color: var(--accent);
   flex: none;
   height: 1rem;
-  margin: 0;
   width: 1rem;
+  margin: 0 .875rem 0 0;
 }
-
 .rowLink {
   align-items: center;
   color: inherit;
   display: flex;
   flex: 1;
-  gap: 0.65rem;
+  gap: 1rem;
   min-width: 0;
-  padding: 0.5rem 0.75rem;
+  padding: .8125rem .875rem .8125rem 0;
   text-decoration: none;
 }
-
-.rowName {
-  display: flex;
-  flex: 1;
-  gap: 0.4rem;
-  min-width: 0;
-}
-
-.rowState { display: none; }
-.rowNotice { color: var(--warn-text); font-size: .8rem; overflow-wrap: anywhere; }
-.detailSite { overflow-wrap: anywhere; }
-.indexer { max-width: 100%; }
-.indexer select { max-width: 100%; }
-
-/* The Site first, because a catalogue title alone does not name a Video. Where
-   there is none the title stands on its own rather than under a placeholder. */
-.rowSite {
-  color: var(--text-quiet);
+.artwork {
+  container-type: inline-size;
+  display: grid;
   flex: none;
-  font-size: 0.86rem;
-  max-width: 11rem;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  aspect-ratio: 16 / 9;
+  width: 6.125rem;
+  background: var(--surface-soft);
+  border-radius: 5px;
 }
-
-.rowSeparator {
-  color: var(--text-quiet);
-  flex: none;
-}
-
+.artwork > .symbol { margin: auto; }
+.rowName { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .rowTitle {
-  font-weight: 600;
-  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 650;
 }
-
-.rowLink:hover .rowTitle {
-  text-decoration: underline;
-}
-
-.rowSize {
+.rowLink:hover .rowTitle { color: var(--accent); }
+.rowMeta, .rowWhen, .rowSize, .rowNotice {
+  font-size: .75rem;
   color: var(--text-quiet);
-  flex: none;
-  font-size: 0.82rem;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  width: 5.5rem;
+  display: block;
 }
-
-.rowWhen {
-  color: var(--text-quiet);
-  flex: none;
-  font-size: 0.8rem;
+.rowMeta, .rowWhen { margin-top: .1875rem; }
+.rowMeta { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.rowNotice { color: var(--warn-text); }
+.rowSize, .rowWhen { font-variant-numeric: tabular-nums; }
+.outcome { text-align: right; width: 10.5rem; }
+.rowState {
+  align-items: center;
+  display: flex;
+  justify-content: flex-end;
+  gap: .375rem;
+  font-size: .8125rem;
   font-variant-numeric: tabular-nums;
-  text-align: right;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
+.rowState svg { display: none; }
+.next { color: var(--text-quiet); font-size: 1.4rem; }
+.progress {
+  background: var(--border);
+  border-radius: 4px;
+  display: block;
+  height: 4px;
+  margin-top: .375rem;
+  overflow: hidden;
+}
+.progress span { background: var(--info-text); display: block; height: 100%; }
+.detailSite { overflow-wrap: anywhere; }
 
-/* Shape as well as colour: the five states are told apart by their outline
-   before any hue is read. */
 .symbol {
   flex: none;
   height: 1.1rem;
@@ -297,15 +268,15 @@
 }
 
 .collected {
-  color: #9ddd9f;
+  color: var(--good-text);
 }
 
 .completed {
-  color: #9bc9ee;
+  color: var(--info-text);
 }
 
 .outstanding {
-  color: #e8c66f;
+  color: var(--info-text);
 }
 
 .failed {
@@ -556,47 +527,35 @@
   }
 }
 
-@media (max-width: 42rem) {
-  .toolbar {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-
-  .indexer select {
-    min-width: 0;
-    width: 100%;
-  }
-
+@container (max-width: 47rem) {
+  .states, .indexer > span { display: none; }
+  .toolbar { gap: .5rem; flex-wrap: nowrap; }
+  .indexer, .stateSelect { flex: 1 1 0; min-width: 0; }
+  .stateSelect, .indexer select { display: block; width: 100%; max-width: none; font-size: .75rem; min-height: 2.5rem; }
+  .next { display: none; }
 }
 
-/* The list can also be narrow beside the open detail on a desktop. */
-@container (max-width: 42rem) {
-  .rowLink {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: .3rem .6rem;
-    padding: .8rem .65rem;
-  }
-  .rowName { display: contents; }
-  .rowTitle {
-    grid-column: 1 / -1;
-    grid-row: 1;
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    line-height: 1.35;
-    overflow-wrap: anywhere;
-  }
-  .rowSite { grid-column: 1; grid-row: 2; max-width: none; font-size: .8rem; }
-  .rowWhen { grid-column: 1; grid-row: 3; text-align: left; font-size: .75rem; white-space: normal; }
-  .rowName:not(:has(.rowSite)) ~ .rowWhen { grid-row: 2 / span 2; }
-  .rowState { display: inline-flex; justify-content: center; text-align: center; line-height: 1.25; grid-column: 2; grid-row: 2 / span 2; max-width: 8rem; overflow-wrap: anywhere; }
-  .rowNotice { grid-column: 1 / -1; }
-  .rowSize, .rowSeparator, .rowLink > .symbol { display: none; }
-  .row > span.rowCheckbox { display: none; }
-  .row > input.rowCheckbox { height: 1.25rem; width: 1.25rem; margin-left: .25rem; }
+/* The list can also be narrow beside an open detail on desktop. */
+@container (max-width: 37rem) {
+  .row { padding-left: .625rem; }
+  .rowLink { gap: .5625rem; padding: .625rem .625rem .625rem 0; }
+  .rowSize, .row > span.rowCheckbox { display: none; }
+  .row > input.rowCheckbox { height: 1.125rem; width: 1.125rem; margin-right: .5rem; }
+  .artwork { width: 4rem; }
+  .rowTitle { font-size: .8125rem; line-height: 1.35; }
+  .rowMeta { font-size: .71875rem; white-space: normal; }
+  .outcome { width: 5.5rem; }
+  .rowWhen { font-size: .6875rem; }
+  .rowState { font-size: .75rem; }
+  .rowState svg { display: block; width: .9375rem; height: .9375rem; }
+  .rowState:has(svg) > span { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; width: 1px; }
+}
+@container (max-width: 21rem) {
+  .row { padding-left: .5rem; }
+  .rowLink { gap: .4375rem; padding-right: .5rem; }
+  .artwork { width: 3.375rem; }
+  .outcome { width: 4.75rem; }
+  .detailHeading { flex-wrap: wrap; }
 }
 
 /* What a confirmation names, one Download per line (ADR 0040: the act takes the
