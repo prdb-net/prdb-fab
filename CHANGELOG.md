@@ -19,6 +19,13 @@ before changing the tag — the backup file is deliberately not the whole of it.
 
 ## [Unreleased]
 
+## [0.31.1] - 2026-12-31
+
+### Changed
+
+- The logo and browser tab icon now use the same lime and slate colours as
+  the navigation.
+
 ## [0.31.0] - 2026-12-31
 
 ### Changed
