@@ -72,11 +72,13 @@ function Landing() {
 }
 
 function DocumentTitle() {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
+  const view = pathname === '/' ? new URLSearchParams(search).get('view') : null
 
   useEffect(() => {
-    document.title = `${pageTitle(pathname)} · prdb-fab`
-  }, [pathname])
+    const title = view === 'actors' ? 'Active Actors' : view === 'sites' ? 'Active Sites' : pageTitle(pathname)
+    document.title = `${title} · prdb-fab`
+  }, [pathname, view])
 
   return null
 }

@@ -81,6 +81,7 @@ public sealed class DashboardOverview(FabDbContext context, TimeProvider time, D
                 row.Video.Id,
                 row.Video.Title,
                 Site = row.Video.Site == null ? null : row.Video.Site.Title,
+                SitePrdbId = row.Video.Site == null ? (Guid?)null : row.Video.Site.PrdbId,
                 row.Video.Available,
                 row.Video.MergedIntoId,
                 row.Entry.FiledAt,
@@ -89,10 +90,11 @@ public sealed class DashboardOverview(FabDbContext context, TimeProvider time, D
             })
             .ToListAsync(cancellationToken);
 
+        var credits = await CatalogueBrowse.CardCreditsAsync(context, [.. entries.Select(row => row.Id)], cancellationToken);
         return [.. entries.Select(row => new DashboardArrival(
             row.PrdbId, row.Id, row.Title, row.Site, row.FiledAt,
             [.. row.Qualities.Distinct().Order(VideoQuality.BestFirst)],
-            CatalogueAvailability.Notice(row.Available, row.MergedIntoId)))];
+            CatalogueAvailability.Notice(row.Available, row.MergedIntoId), row.SitePrdbId, credits[row.Id].ToArray()))];
     }
 
     private async Task<IReadOnlyList<DownloadDay>> DaysAsync(DateTimeOffset now, CancellationToken cancellationToken)
@@ -136,6 +138,6 @@ public sealed record DashboardDownload(
 
 public sealed record DashboardArrival(
     Guid VideoId, long ArtworkId, string Title, string? Site, DateTimeOffset FiledAt,
-    IReadOnlyList<string> Qualities, string? CatalogueNotice);
+    IReadOnlyList<string> Qualities, string? CatalogueNotice, Guid? SitePrdbId, IReadOnlyList<PreviewActor> Actors);
 
 public sealed record DownloadDay(DateOnly Date, int Count);

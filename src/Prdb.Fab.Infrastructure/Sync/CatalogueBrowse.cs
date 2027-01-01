@@ -30,7 +30,7 @@ namespace Prdb.Fab.Infrastructure.Sync;
 /// are there, and a video whose image is missing costs this query nothing.
 /// </para>
 /// </remarks>
-public sealed class CatalogueBrowse(
+public sealed partial class CatalogueBrowse(
     FabDbContext context,
     FeedCursors cursors,
     UserPreviews userPreviews,
@@ -255,9 +255,10 @@ public sealed class CatalogueBrowse(
         CatalogueVideoFilter filter,
         CatalogueVideoSort sort,
         CancellationToken cancellationToken,
-        bool favouritesOnly = false)
+        bool favouritesOnly = false,
+        CataloguePlatform platform = CataloguePlatform.All)
     {
-        var query = Offered(context.CatalogueVideos.AsNoTracking());
+        var query = OnPlatform(Offered(context.CatalogueVideos.AsNoTracking()), platform);
         if (favouritesOnly)
         {
             // Filter the complete local population before counting and paging.
@@ -436,60 +437,47 @@ public sealed class CatalogueBrowse(
         return new ActorPage(actors, wanted, APage, total, scope);
     }
 
-    /// <summary>One Site and the catalogue Videos released by it, newest first.</summary>
-    /// <remarks>
-    /// The order is fixed at the release date, descending, which is what every
-    /// other Video grid in the tool does and what <see cref="ActorAsync"/> has
-    /// always done. This grid was the last one ordered alphabetically, for the
-    /// reason ADR 0055 found behind the Library's old order: a grid has to come
-    /// back in some order and the title was there. It gets no control of its
-    /// own, because "every Video from this Site" and "every Video carrying this
-    /// Actor's credit" are one question asked of two directories, and someone
-    /// looking for a title they already know types it into the filter above the
-    /// grid.
-    /// </remarks>
+    /// <summary>One Site's Videos, newest releases first unless the person chooses date added.</summary>
     public async Task<SiteVideos?> SiteAsync(
         Guid prdbId,
         string? search,
         int page,
         CancellationToken cancellationToken,
-        CatalogueVideoFilter filter = CatalogueVideoFilter.All)
+        CatalogueVideoFilter filter = CatalogueVideoFilter.All,
+        CataloguePlatform platform = CataloguePlatform.All,
+        CatalogueDate date = CatalogueDate.Released,
+        CataloguePeriod? period = null)
     {
-        var site = await context.CatalogueSites
+        var profile = await context.CatalogueSites
             .AsNoTracking()
             .Where(row => row.PrdbId == prdbId)
-            .Select(row => new BrowseContext(
-                row.PrdbId,
-                row.Title,
-                context.FavouriteSites.Any(favourite => favourite.SiteId == row.Id),
-                context.IgnoredSites.Any(ignored => ignored.SitePrdbId == row.PrdbId && ignored.Ignored)))
+            .Select(row => new
+            {
+                Site = row,
+                Favourite = context.FavouriteSites.Any(favourite => favourite.SiteId == row.Id),
+                Ignored = context.IgnoredSites.Any(ignored => ignored.SitePrdbId == row.PrdbId && ignored.Ignored),
+                Load = context.SiteVideoLoadStates.SingleOrDefault(load => load.SiteId == row.Id),
+            })
             .SingleOrDefaultAsync(cancellationToken);
+        if (profile is null) return null;
 
-        if (site is null)
-        {
-            return null;
-        }
-
-        var siteRow = await context.CatalogueSites.AsNoTracking().SingleAsync(row => row.PrdbId == prdbId, cancellationToken);
-        site = site with { Metadata = SiteMetadata.Of(siteRow) };
-        var videos = context.CatalogueVideos
-            .AsNoTracking()
-            .Where(row => row.Site != null && row.Site.PrdbId == prdbId);
-        videos = await FilteredAsync(videos, filter, cancellationToken);
-
-        return new SiteVideos(
-            site,
-            await VideosAsync(videos, search, page, CatalogueVideoSort.ReleaseDateDescending, cancellationToken));
+        var site = new BrowseContext(prdbId, profile.Site.Title, profile.Favourite, profile.Ignored,
+            SiteMetadata.Of(profile.Site), profile.Load is null ? null : CatalogueFills.View(profile.Load));
+        var videos = context.CatalogueVideos.AsNoTracking().Where(row => row.SiteId == profile.Site.Id);
+        return new SiteVideos(site, await ContextVideosAsync(
+            videos, false, search, page, filter, platform, date, period, cancellationToken));
     }
 
     /// <summary>One Actor and the catalogue Videos carrying their credit, newest first.</summary>
-    /// <remarks>Fixed at the release date, descending, for <see cref="SiteAsync"/>'s reasons.</remarks>
     public async Task<ActorVideos?> ActorAsync(
         Guid prdbId,
         string? search,
         int page,
         CancellationToken cancellationToken,
-        CatalogueVideoFilter filter = CatalogueVideoFilter.All)
+        CatalogueVideoFilter filter = CatalogueVideoFilter.All,
+        CataloguePlatform platform = CataloguePlatform.All,
+        CatalogueDate date = CatalogueDate.Released,
+        CataloguePeriod? period = null)
     {
         var actor = await context.CatalogueActors
             .AsNoTracking()
@@ -520,10 +508,10 @@ public sealed class CatalogueBrowse(
                 row.UpdatedAtUtc,
                 context.ActorVideoLoadStates
                     .Where(state => state.ActorId == row.Id)
-                    .Select(state => new ActorVideoLoadView(
+                    .Select(state => new CatalogueFillView(
                         state.CompletedAt == null,
                         state.VideosSeen,
-                        ActorVideoLoads.Limit,
+                        CatalogueFills.Limit,
                         state.RequestedAt,
                         state.CompletedAt))
                     .SingleOrDefault()))
@@ -560,10 +548,9 @@ public sealed class CatalogueBrowse(
             .Where(credit => credit.Actor != null && credit.Actor.PrdbId == prdbId)
             .Select(credit => credit.Video!);
 
-        videos = await FilteredAsync(Offered(videos), filter, cancellationToken);
         return new ActorVideos(
             actor with { Aliases = aliases, Bios = bios, Links = links },
-            await VideosAsync(videos, search, page, CatalogueVideoSort.ReleaseDateDescending, cancellationToken));
+            await ContextVideosAsync(videos, true, search, page, filter, platform, date, period, cancellationToken));
     }
 
     /// <summary>
@@ -616,13 +603,7 @@ public sealed class CatalogueBrowse(
 
         var cards = await WithAvailabilityAsync([video.Card], cancellationToken);
 
-        var actors = await context.CatalogueVideoActors
-            .AsNoTracking()
-            .Where(credit => credit.VideoId == video.Card.Id && credit.Actor != null)
-            .OrderBy(credit => credit.Actor!.Name)
-            .ThenBy(credit => credit.Actor!.Id)
-            .Select(credit => new PreviewActor(credit.Actor!.PrdbId, credit.Actor.Name))
-            .ToListAsync(cancellationToken);
+        var actors = cards[0].Actors ?? [];
 
         // The order prdb publishes the array in, which it documents as stable
         // and expressly not a ranking — so the gallery shows them oldest first
@@ -919,6 +900,7 @@ public sealed class CatalogueBrowse(
         var ids = videos.Select(video => video.PrdbId).ToArray();
         var ready = await rankings.ReadyVideosAsync(ids, cancellationToken);
         var localIds = videos.Select(video => video.Id).ToArray();
+        var credits = await CardCreditsAsync(context, localIds, cancellationToken);
         var activity = (await ActivityAsync(ids, cancellationToken)).ToDictionary(row => row.PrdbId);
         var matched = await context.Releases
             .Where(row => row.VideoId.HasValue
@@ -929,7 +911,11 @@ public sealed class CatalogueBrowse(
             .ToListAsync(cancellationToken);
         var matchedSet = matched.ToHashSet();
         var states = await context.CatalogueVideos.Where(v => ids.Contains(v.PrdbId))
-            .Select(v => new { v.PrdbId, v.Available, v.MergedIntoId, v.DurationMs }).ToDictionaryAsync(v => v.PrdbId, cancellationToken);
+            .Select(v => new
+            {
+                v.PrdbId, v.Available, v.MergedIntoId, v.DurationMs, v.CreatedAtUtc,
+                Platform = v.Site == null ? null : v.Site.PlatformTitle ?? v.Site.PlatformKey,
+            }).ToDictionaryAsync(v => v.PrdbId, cancellationToken);
 
         var ignoredSites = await context.IgnoredSites.Where(s => s.Ignored)
             .Select(s => s.SitePrdbId).ToHashSetAsync(cancellationToken);
@@ -955,7 +941,22 @@ public sealed class CatalogueBrowse(
             DownloadPercent = activity[video.PrdbId].DownloadPercent,
             DownloadProblem = activity[video.PrdbId].DownloadProblem,
             DurationMs = state?.DurationMs,
+            CreatedAtUtc = state?.CreatedAtUtc == default(DateTimeOffset) ? null : state?.CreatedAtUtc,
+            Platform = state?.Platform,
+            Actors = credits[video.Id].ToArray(),
         })];
+    }
+
+    // One local credit query per visible batch across the Catalogue, Library and Dashboard.
+    internal static async Task<ILookup<long, PreviewActor>> CardCreditsAsync(
+        FabDbContext context, long[] videoIds, CancellationToken cancellationToken)
+    {
+        var credits = await context.CatalogueVideoActors
+            .Where(credit => videoIds.Contains(credit.VideoId) && credit.Actor != null)
+            .OrderBy(credit => credit.Actor!.Name).ThenBy(credit => credit.ActorId)
+            .Select(credit => new { credit.VideoId, credit.Actor!.PrdbId, credit.Actor.Name })
+            .ToListAsync(cancellationToken);
+        return credits.ToLookup(c => c.VideoId, c => new PreviewActor(c.PrdbId, c.Name));
     }
 }
 
@@ -1013,7 +1014,10 @@ public sealed record VideoCard(
     long? DurationMs = null,
     DownloadSubmissionState? ActiveSubmissionState = null,
     int? DownloadPercent = null,
-    DownloadProblem? DownloadProblem = null);
+    DownloadProblem? DownloadProblem = null,
+    DateTimeOffset? CreatedAtUtc = null,
+    string? Platform = null,
+    IReadOnlyList<PreviewActor>? Actors = null);
 
 public sealed record VideoActivity(
     Guid PrdbId,
@@ -1110,7 +1114,9 @@ public sealed record WantedList(
     bool FeedHasRun,
     bool RecentWindowFilling);
 
-public sealed record BrowseContext(Guid PrdbId, string Title, bool Favourite, bool Ignored = false, SiteMetadata? Metadata = null);
+public sealed record BrowseContext(
+    Guid PrdbId, string Title, bool Favourite, bool Ignored = false, SiteMetadata? Metadata = null,
+    CatalogueFillView? VideoLoad = null);
 
 public sealed record SiteCard(
     Guid PrdbId,
@@ -1179,7 +1185,7 @@ public sealed record ActorProfile(
     string? Piercings,
     DateTimeOffset? CreatedAt,
     DateTimeOffset? UpdatedAt,
-    ActorVideoLoadView? VideoLoad,
+    CatalogueFillView? VideoLoad,
     IReadOnlyList<ActorAlias>? Aliases = null,
     IReadOnlyList<ActorBio>? Bios = null,
     IReadOnlyList<ActorLink>? Links = null);
@@ -1229,7 +1235,7 @@ public sealed record VideoPreview(
     Guid? StashdbSceneId = null,
     SiteMetadata? SiteMetadata = null);
 
-/// <summary>One credit on a Preview, and the Actor page it leads to.</summary>
+/// <summary>One credit on a Video card or Preview, and the Actor page it leads to.</summary>
 public sealed record PreviewActor(Guid PrdbId, string Name);
 
 /// <summary>

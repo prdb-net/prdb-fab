@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import { readDashboard, type DashboardState } from '../api/client.ts'
-import { Artwork } from '../catalogue/Grid.tsx'
+import { Artwork, VideoMetadata } from '../catalogue/Grid.tsx'
 import { submissionLabel } from '../download/submission.ts'
 import { PageLoading } from '../shell/LoadingScreen.tsx'
 import { withReturn } from '../ui/navigation.tsx'
@@ -144,13 +144,13 @@ function Arrivals({ entries }: { entries: DashboardState['recent'] }) {
               <Link to={withReturn(`/library/${entry.videoId}`, '/dashboard')}>
                 <Artwork title={entry.title} fallbackLabel={entry.site ?? undefined} videoId={entry.artworkId} />
                 <strong title={entry.title}>{entry.title}</strong>
-                <span className={styles.facts} title={entry.site ?? undefined}>
-                  {entry.site && <span>{entry.site}</span>}
-                  {entry.qualities.length > 0 && <span>{entry.qualities.join(', ')}</span>}
-                </span>
-                <time dateTime={entry.filedAt} title={new Date(entry.filedAt).toLocaleString()}>{relativeDate(new Date(entry.filedAt).toISOString().slice(0, 10))}</time>
-                {entry.catalogueNotice && <span className={styles.waiting}>{entry.catalogueNotice}</span>}
               </Link>
+              <VideoMetadata video={entry} from="/dashboard" />
+              <span className={styles.facts}>
+                {entry.qualities.length > 0 && <span>{entry.qualities.join(', ')}</span>}
+                <time dateTime={entry.filedAt} title={new Date(entry.filedAt).toLocaleString()}>{relativeDate(new Date(entry.filedAt).toISOString().slice(0, 10))}</time>
+              </span>
+              {entry.catalogueNotice && <span className={styles.waiting}>{entry.catalogueNotice}</span>}
             </li>
           ))}
         </ul>

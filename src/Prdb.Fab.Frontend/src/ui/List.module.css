@@ -255,7 +255,20 @@
   color: var(--accent);
   font-weight: 650;
 }
+.fans {
+  align-items: center;
+  display: flex;
+  flex: 0 1 auto;
+  gap: .4375rem;
+  min-width: 0;
+}
+.fans .chip { flex: none; }
+.fans .status { display: flex; }
 .favourites { margin-left: auto; }
+@container (max-width: 62rem) {
+  .chips:has(.fans) > :is(.choices, .manyChoices) { display: none; }
+  .chips:has(.fans) > .status { display: flex; }
+}
 .chip svg { height: .9375rem; width: .9375rem; }
 @container (max-width: 50rem) {
   .chip { padding-inline: .5rem; }
@@ -280,6 +293,13 @@
   .chips:has(.favourites) .status { flex-grow: 1.23; }
   .chips select { padding-inline: .375rem 1.25rem; }
   .chips > a svg { display: none; }
+}
+
+@container (max-width: 31.25rem) {
+  .chips:has(.fans) { flex-wrap: wrap; }
+  .chips:has(.fans) > :is(.order, .status) { flex-basis: 42%; }
+  .fans { flex: 1 1 65%; }
+  .fans .status { max-width: 11rem; }
 }
 
 /* Two answers to one question, of which one always holds. */

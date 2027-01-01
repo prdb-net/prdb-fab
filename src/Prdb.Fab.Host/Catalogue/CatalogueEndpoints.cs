@@ -42,6 +42,25 @@ public static class CatalogueEndpoints
             CancellationToken cancellationToken,
             int page = 1) =>
             TypedResults.Ok(await browse.WhatsNewAsync(page, cancellationToken)));
+        group.MapGet("/whats-new/{directory}", async Task<Results<Ok<CatalogueActivityPage>, BadRequest, NotFound>> (
+            string directory,
+            CatalogueBrowse browse,
+            TimeProvider time,
+            CancellationToken cancellationToken,
+            int page = 1,
+            int days = 7,
+            CatalogueDate date = CatalogueDate.Added,
+            CataloguePlatform platform = CataloguePlatform.All,
+            CatalogueVideoFilter filter = CatalogueVideoFilter.All,
+            bool favouritesOnly = false,
+            bool trending = false) =>
+        {
+            if (directory is not ("sites" or "actors")) return TypedResults.NotFound();
+            if (!CataloguePeriod.IsValid(days, null) || !Valid(filter, platform, date)) return TypedResults.BadRequest();
+            var period = new CataloguePeriod(days, DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime));
+            return TypedResults.Ok(await browse.ActiveAsync(directory == "actors", period, date,
+                page, filter, platform, favouritesOnly, trending, cancellationToken));
+        });
         group.MapGet("/whats-new/arrivals", async (
             CatalogueBrowse browse,
             CancellationToken cancellationToken) =>
@@ -69,15 +88,19 @@ public static class CatalogueEndpoints
             WantedVideoSort sort = WantedVideoSort.WantedDescending) =>
             TypedResults.Ok(await browse.WantedAsync(page, cancellationToken, search, filter, sort)));
 
-        group.MapGet("/videos", async (
+        group.MapGet("/videos", async Task<Results<Ok<VideoPage>, BadRequest>> (
             CatalogueBrowse browse,
             CancellationToken cancellationToken,
             string? search = null,
             int page = 1,
             CatalogueVideoFilter filter = CatalogueVideoFilter.Available,
             CatalogueVideoSort sort = CatalogueVideoSort.ReleaseDateDescending,
-            bool favouritesOnly = false) =>
-            TypedResults.Ok(await browse.VideosAsync(search, page, filter, sort, cancellationToken, favouritesOnly)));
+            bool favouritesOnly = false,
+            CataloguePlatform platform = CataloguePlatform.All) =>
+        {
+            if (!Enum.IsDefined(sort) || !Enum.IsDefined(filter) || !Enum.IsDefined(platform)) return TypedResults.BadRequest();
+            return TypedResults.Ok(await browse.VideosAsync(search, page, filter, sort, cancellationToken, favouritesOnly, platform));
+        });
 
         group.MapGet("/videos/activity", async Task<Results<Ok<IReadOnlyList<VideoActivity>>, BadRequest>> (
             Guid[] id, CatalogueBrowse browse, CancellationToken cancellationToken) =>
@@ -171,15 +194,17 @@ public static class CatalogueEndpoints
             TypedResults.Ok(await browse.ActorsAsync(search, page, ScopeOf(scope), cancellationToken, filter)));
 
         group.MapGet("/actors/{prdbId:guid}", ReadActorAsync);
-        group.MapPost("/actors/{prdbId:guid}/latest-videos", async Task<Results<Ok<ActorVideoLoadStart>, NotFound>> (
-            Guid prdbId,
-            ActorVideoLoads loads,
-            CancellationToken cancellationToken) =>
+        MapCatalogueFill(group, "/actors/{prdbId:guid}/latest-videos", CatalogueOwner.Actor);
+        MapCatalogueFill(group, "/sites/{prdbId:guid}/latest-videos", CatalogueOwner.Site);
+    }
+
+    private static void MapCatalogueFill(RouteGroupBuilder group, string pattern, CatalogueOwner owner)
+    {
+        group.MapPost(pattern, async Task<Results<Ok<CatalogueFillStart>, NotFound>> (
+            Guid prdbId, CatalogueFills fills, CancellationToken cancellationToken) =>
         {
-            var answer = await loads.StartAsync(prdbId, cancellationToken);
-            return answer.Outcome == ActorVideoLoadStartOutcome.ActorNotFound
-                ? TypedResults.NotFound()
-                : TypedResults.Ok(answer);
+            var answer = await fills.StartAsync(owner, prdbId, cancellationToken);
+            return answer.Outcome == CatalogueFillOutcome.NotFound ? TypedResults.NotFound() : TypedResults.Ok(answer);
         });
     }
 
@@ -211,27 +236,46 @@ public static class CatalogueEndpoints
             TypedResults.Ok(await preferences.SetAsync(kind, prdbId, desired: false, cancellationToken)));
     }
 
-    private static async Task<Results<Ok<SiteVideos>, NotFound>> ReadSiteAsync(
+    private static bool Valid(CatalogueVideoFilter filter, CataloguePlatform platform, CatalogueDate date) =>
+        Enum.IsDefined(filter) && Enum.IsDefined(platform) && Enum.IsDefined(date);
+
+    private static async Task<Results<Ok<SiteVideos>, NotFound, BadRequest>> ReadSiteAsync(
         Guid prdbId,
         CatalogueBrowse browse,
+        TimeProvider time,
         CancellationToken cancellationToken,
         string? search = null,
         int page = 1,
-        CatalogueVideoFilter filter = CatalogueVideoFilter.All)
+        CatalogueVideoFilter filter = CatalogueVideoFilter.All,
+        CataloguePlatform platform = CataloguePlatform.All,
+        CatalogueDate date = CatalogueDate.Released,
+        int? days = null,
+        DateOnly? through = null)
     {
-        var answer = await browse.SiteAsync(prdbId, search, page, cancellationToken, filter);
+        if (!Valid(filter, platform, date) || (days.HasValue && !CataloguePeriod.IsValid(days.Value, through)))
+            return TypedResults.BadRequest();
+        var answer = await browse.SiteAsync(prdbId, search, page, cancellationToken, filter, platform, date,
+            days is { } count ? new CataloguePeriod(count, through ?? DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime)) : null);
         return answer is null ? TypedResults.NotFound() : TypedResults.Ok(answer);
     }
 
-    private static async Task<Results<Ok<ActorVideos>, NotFound>> ReadActorAsync(
+    private static async Task<Results<Ok<ActorVideos>, NotFound, BadRequest>> ReadActorAsync(
         Guid prdbId,
         CatalogueBrowse browse,
+        TimeProvider time,
         CancellationToken cancellationToken,
         string? search = null,
         int page = 1,
-        CatalogueVideoFilter filter = CatalogueVideoFilter.All)
+        CatalogueVideoFilter filter = CatalogueVideoFilter.All,
+        CataloguePlatform platform = CataloguePlatform.All,
+        CatalogueDate date = CatalogueDate.Released,
+        int? days = null,
+        DateOnly? through = null)
     {
-        var answer = await browse.ActorAsync(prdbId, search, page, cancellationToken, filter);
+        if (!Valid(filter, platform, date) || (days.HasValue && !CataloguePeriod.IsValid(days.Value, through)))
+            return TypedResults.BadRequest();
+        var answer = await browse.ActorAsync(prdbId, search, page, cancellationToken, filter, platform, date,
+            days is { } count ? new CataloguePeriod(count, through ?? DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime)) : null);
         return answer is null ? TypedResults.NotFound() : TypedResults.Ok(answer);
     }
 }

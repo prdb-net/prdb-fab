@@ -1570,6 +1570,107 @@
         }
       }
     },
+    "/api/catalogue/whats-new/{directory}": {
+      "get": {
+        "tags": [
+          "Catalogue"
+        ],
+        "parameters": [
+          {
+            "name": "directory",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 7
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "schema": {
+              "default": "Added",
+              "$ref": "#/components/schemas/CatalogueDate"
+            }
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "schema": {
+              "default": "All",
+              "$ref": "#/components/schemas/CataloguePlatform"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "default": "All",
+              "$ref": "#/components/schemas/CatalogueVideoFilter"
+            }
+          },
+          {
+            "name": "favouritesOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "trending",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogueActivityPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/catalogue/whats-new/arrivals": {
       "get": {
         "tags": [
@@ -1717,6 +1818,14 @@
               "type": "boolean",
               "default": false
             }
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "schema": {
+              "default": "All",
+              "$ref": "#/components/schemas/CataloguePlatform"
+            }
           }
         ],
         "responses": {
@@ -1729,6 +1838,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request"
           }
         }
       }
@@ -2277,6 +2389,42 @@
               "default": "All",
               "$ref": "#/components/schemas/CatalogueVideoFilter"
             }
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "schema": {
+              "default": "All",
+              "$ref": "#/components/schemas/CataloguePlatform"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "schema": {
+              "default": "Released",
+              "$ref": "#/components/schemas/CatalogueDate"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "through",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
           }
         ],
         "responses": {
@@ -2292,6 +2440,9 @@
           },
           "404": {
             "description": "Not Found"
+          },
+          "400": {
+            "description": "Bad Request"
           }
         }
       }
@@ -2394,6 +2545,42 @@
               "default": "All",
               "$ref": "#/components/schemas/CatalogueVideoFilter"
             }
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "schema": {
+              "default": "All",
+              "$ref": "#/components/schemas/CataloguePlatform"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "schema": {
+              "default": "Released",
+              "$ref": "#/components/schemas/CatalogueDate"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "through",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
           }
         ],
         "responses": {
@@ -2409,6 +2596,9 @@
           },
           "404": {
             "description": "Not Found"
+          },
+          "400": {
+            "description": "Bad Request"
           }
         }
       }
@@ -2435,7 +2625,40 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ActorVideoLoadStart"
+                  "$ref": "#/components/schemas/CatalogueFillStart"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/catalogue/sites/{prdbId}/latest-videos": {
+      "post": {
+        "tags": [
+          "Catalogue"
+        ],
+        "parameters": [
+          {
+            "name": "prdbId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogueFillStart"
                 }
               }
             }
@@ -4427,7 +4650,7 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/ActorVideoLoadView"
+                "$ref": "#/components/schemas/CatalogueFillView"
               }
             ]
           },
@@ -4457,77 +4680,6 @@
             "items": {
               "$ref": "#/components/schemas/ActorLink"
             }
-          }
-        }
-      },
-      "ActorVideoLoadStart": {
-        "required": [
-          "outcome",
-          "load"
-        ],
-        "type": "object",
-        "properties": {
-          "outcome": {
-            "$ref": "#/components/schemas/ActorVideoLoadStartOutcome"
-          },
-          "load": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/ActorVideoLoadView"
-              }
-            ]
-          }
-        }
-      },
-      "ActorVideoLoadStartOutcome": {
-        "enum": [
-          "Started",
-          "AlreadyRunning",
-          "ActorNotFound"
-        ]
-      },
-      "ActorVideoLoadView": {
-        "required": [
-          "active",
-          "videosSeen",
-          "limit",
-          "requestedAt",
-          "completedAt"
-        ],
-        "type": "object",
-        "properties": {
-          "active": {
-            "type": "boolean"
-          },
-          "videosSeen": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "limit": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "requestedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "completedAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
           }
         }
       },
@@ -5304,6 +5456,222 @@
                 "$ref": "#/components/schemas/SiteMetadata"
               }
             ]
+          },
+          "videoLoad": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogueFillView"
+              }
+            ]
+          }
+        }
+      },
+      "CatalogueActivityCard": {
+        "required": [
+          "prdbId",
+          "title",
+          "platform",
+          "representativeVideoId",
+          "videoCount",
+          "previousCount",
+          "dailyCounts",
+          "latestAddedAt",
+          "latestReleaseDate"
+        ],
+        "type": "object",
+        "properties": {
+          "prdbId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "platform": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "representativeVideoId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "videoCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "previousCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "dailyCounts": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          "latestAddedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "latestReleaseDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "CatalogueActivityPage": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total",
+          "through",
+          "recentWindowFilling"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogueActivityCard"
+            }
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "through": {
+            "type": "string",
+            "format": "date"
+          },
+          "recentWindowFilling": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CatalogueDate": {
+        "enum": [
+          "Added",
+          "Released"
+        ]
+      },
+      "CatalogueFillOutcome": {
+        "enum": [
+          "Started",
+          "AlreadyRunning",
+          "NotFound"
+        ]
+      },
+      "CatalogueFillStart": {
+        "required": [
+          "outcome",
+          "load"
+        ],
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/CatalogueFillOutcome"
+          },
+          "load": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogueFillView"
+              }
+            ]
+          }
+        }
+      },
+      "CatalogueFillView": {
+        "required": [
+          "active",
+          "videosSeen",
+          "limit",
+          "requestedAt",
+          "completedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "videosSeen": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "limit": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -5327,6 +5695,14 @@
             ]
           }
         }
+      },
+      "CataloguePlatform": {
+        "enum": [
+          "All",
+          "Fans",
+          "OnlyFans",
+          "Fansly"
+        ]
       },
       "CatalogueScope": {
         "enum": [
@@ -6156,7 +6532,9 @@
           "site",
           "filedAt",
           "qualities",
-          "catalogueNotice"
+          "catalogueNotice",
+          "sitePrdbId",
+          "actors"
         ],
         "type": "object",
         "properties": {
@@ -6196,6 +6574,19 @@
               "null",
               "string"
             ]
+          },
+          "sitePrdbId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "actors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreviewActor"
+            }
           }
         }
       },
@@ -7622,6 +8013,28 @@
                 "$ref": "#/components/schemas/DownloadProblem"
               }
             ]
+          },
+          "sitePrdbId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "platform": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "actors": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PreviewActor"
+            }
           }
         }
       },
@@ -7716,6 +8129,13 @@
               "null",
               "string"
             ]
+          },
+          "sitePrdbId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -11915,6 +12335,28 @@
                 "$ref": "#/components/schemas/DownloadProblem"
               }
             ]
+          },
+          "createdAtUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "platform": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "actors": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PreviewActor"
+            }
           }
         }
       },

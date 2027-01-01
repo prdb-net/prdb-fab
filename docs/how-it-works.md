@@ -44,6 +44,52 @@ from a card. Starting one leaves the card where you clicked, even if it no
 longer matches that filter. The count still reflects the matching Videos.
 Changing the filter or leaving the list clears these extra cards.
 
+### Find videos by platform, Site or Actor
+
+Select **Fans only** in **Search** or **What's new** for OnlyFans and Fansly.
+Use **Both platforms** to narrow the list to just one. fab uses the platform
+prdb records on the Site. A matching word in a title, handle or Actor link
+does not qualify a video. You can combine the platform with a title search,
+video status, **Favourites** and any available sort order.
+
+Select the Site or an Actor under a video to open their local videos, newest
+release first. **+N** reveals the remaining credits. Selecting the picture
+or title still opens the Preview or Library entry. The Actor page keeps a
+platform selected on the original list. Choose **Recently added** to order
+by the time prdb added a video. Use the back link to return to the same
+list, filters and position.
+
+A profile shows what fab knows locally. To extend it, choose **Load latest
+500 Videos**. fab asks prdb for up to 500 videos by release date in the
+background, even if you leave the page. This reads catalogue details only.
+A later request replaces the set kept for that Site or Actor. Other videos
+in the local Catalogue remain visible.
+
+### Find active Sites and Actors
+
+From **What's new** select **Active Sites** or **Active Actors**. The same
+views are linked from **Sites** and **Actors**. **Most videos** ranks the
+last seven UTC calendar days including today. Choose **Today** or **30 days**
+to change the period. The bars run from the oldest day on the left to today
+on the right. **Trending** lists only increases and ranks them by the number
+of extra videos compared with the preceding period of equal length. Today's
+total is still growing.
+
+- **Added to prdb** uses the time prdb created the video. A metadata edit,
+  an additional Release or a local download does not add to the count.
+- **Released** uses the video's release date. Videos without one are omitted.
+  Both views use the local Catalogue. Its recent coverage follows additions
+  to prdb, so release-date totals can be incomplete.
+- A video counts once for its Site and once for each credited Actor. The
+  usual rules for ignored Sites apply. **Favourites** limits this list to
+  favourite Sites or favourite Actors respectively.
+
+Select a row to see the videos counted for those dates, platform and status.
+**Show all videos** clears these limits and returns to the newest releases
+for that profile. Browsing these lists leaves the new-video counter alone.
+
+### Video status and actions
+
 The card and Preview show **Queued** or **Submitting** while fab hands the job
 to SABnzbd, then **Downloading** once SABnzbd accepts it. **Unconfirmed**
 means fab could not tell whether SABnzbd received the job. Use **View

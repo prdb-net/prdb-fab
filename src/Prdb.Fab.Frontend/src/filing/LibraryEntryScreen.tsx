@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { returnPage, ReturnLink } from '../ui/navigation.tsx'
-import { useParams, useSearchParams } from 'react-router'
+import { returnPage, ReturnLink, withReturn } from '../ui/navigation.tsx'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 
 import { readLibraryEntry } from '../api/client.ts'
 import { InfoHelp } from '../ui/InfoHelp.tsx'
@@ -15,6 +15,8 @@ const duration = (seconds: number | string | null) => seconds == null ? 'Unknown
 export function LibraryEntryScreen() {
   const { id = '' } = useParams()
   const [parameters] = useSearchParams()
+  const location = useLocation()
+  const from = location.pathname + location.search
   const back = returnPage(parameters.get('from')) ?? { to: '/library', label: 'Library' }
   const entry = useQuery({ queryKey: ['library-entry', id], queryFn: () => readLibraryEntry(id), enabled: Boolean(id) })
   const data = entry.data
@@ -30,11 +32,23 @@ export function LibraryEntryScreen() {
   return <main className={styles.screen}>
     <p><ReturnLink to={back.to}>← {back.label}</ReturnLink></p>
     <header className={`${styles.heading} ${entryStyles.heading}`}>
-      <div><h1>{data.title}</h1><p>{[data.site, data.releaseDate].filter(Boolean).join(' · ')}</p></div>
+      <div>
+        <h1>{data.title}</h1>
+        <p>
+          {data.site && data.sitePrdbId ? <Link to={withReturn(`/sites/${data.sitePrdbId}`, from)}>{data.site}</Link> : data.site}
+          {data.site && data.releaseDate && ' · '}{data.releaseDate}
+        </p>
+      </div>
     </header>
     <section className={styles.panel} aria-label="Video details">
       <dl className={entryStyles.metadata}>
-        <div><dt>Actors</dt><dd>{data.actors.map((actor) => actor.name).join(', ') || 'None recorded'}</dd></div>
+        <div><dt>Actors</dt><dd>
+          {data.actors.length === 0 ? 'None recorded' : data.actors.map((actor, index) => (
+            <span key={actor.id}>
+              {index > 0 && ', '}<Link to={withReturn(`/actors/${actor.id}`, from)}>{actor.name}</Link>
+            </span>
+          ))}
+        </dd></div>
         <div><dt>Filed</dt><dd>{new Date(data.filedAt).toLocaleString()}</dd></div>
         <div><dt>prdb runtime</dt><dd>
           <InfoHelp label="Runtime consensus" heading={<span>{consensus == null ? 'Not available' : `${consensus} min`}</span>}>

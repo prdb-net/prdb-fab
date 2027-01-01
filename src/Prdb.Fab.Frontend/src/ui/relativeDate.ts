@@ -11,3 +11,12 @@ export function relativeDate(value: string, now = new Date()): string {
       : `${absolute}d`
   return days < 0 ? `in ${age}` : `${age} ago`
 }
+
+export function relativeTime(at: string) {
+  const minutes = Math.max(0, Math.floor((Date.now() - new Date(at).getTime()) / 60_000))
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes}m ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h ago`
+  return `${Math.floor(hours / 24)}d ago`
+}

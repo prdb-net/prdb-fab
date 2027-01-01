@@ -1127,6 +1127,7 @@ public sealed class StatusService(
         CatalogueRepairRoutine.RoutineName => "Catalogue Repair",
         PreviewPictureRoutine.RoutineName => "Preview pictures",
         ActorVideoLoadRoutine.RoutineName => "Actor Catalogue Fill",
+        SiteVideoLoadRoutine.RoutineName => "Site Catalogue Fill",
         PreviewGenerationRoutine.RoutineName => "Preview generation",
         PreviewUploadRoutine.RoutineName => "Preview upload",
         DiscoveryRoutineNames.Caps => "Indexer capabilities",

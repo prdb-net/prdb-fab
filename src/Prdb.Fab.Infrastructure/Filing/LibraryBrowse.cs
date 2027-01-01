@@ -91,6 +91,8 @@ public sealed class LibraryBrowse(FabDbContext context, OperationLogBrowse opera
                 row.Video.Available,
                 row.Video.MergedIntoId,
                 Site = row.Video.Site == null ? null : row.Video.Site.Title,
+                SitePrdbId = row.Video.Site == null ? (Guid?)null : row.Video.Site.PrdbId,
+                Platform = row.Video.Site == null ? null : row.Video.Site.PlatformTitle ?? row.Video.Site.PlatformKey,
                 row.Video.ReleaseDate,
                 Files = context.VideoFiles
                     .Where(file => file.LibraryEntryVideoId == row.Entry.VideoId)
@@ -98,6 +100,7 @@ public sealed class LibraryBrowse(FabDbContext context, OperationLogBrowse opera
                     .ToList(),
             })
             .ToListAsync(cancellationToken);
+        var credits = await Sync.CatalogueBrowse.CardCreditsAsync(context, [.. rows.Select(row => row.ArtworkId)], cancellationToken);
         var downloads = await ActiveDownloads.ForVideosAsync(context, progress, [.. rows.Select(row => row.PrdbId)], cancellationToken);
         var cards = rows.Select(row =>
         {
@@ -107,7 +110,8 @@ public sealed class LibraryBrowse(FabDbContext context, OperationLogBrowse opera
                 row.Files.Select(file => file.QualityLabel).Distinct().Order(VideoQuality.BestFirst).ToArray(),
                 row.Files.OrderBy(file => file.QualityLabel, VideoQuality.BestFirst).Select(file => file.RuntimeSeconds).FirstOrDefault(),
                 Sync.CatalogueAvailability.Notice(row.Available, row.MergedIntoId),
-                download?.Id, download?.State, download?.SubmissionState, download?.Percent, download?.Problem);
+                download?.Id, download?.State, download?.SubmissionState, download?.Percent, download?.Problem,
+                row.SitePrdbId, row.Platform, credits[row.ArtworkId].ToArray());
         }).ToList();
 
         return new LibraryPage(
@@ -135,6 +139,7 @@ public sealed class LibraryBrowse(FabDbContext context, OperationLogBrowse opera
                     entry.FiledAt,
                     Video = video,
                     Site = video.Site == null ? null : video.Site.Title,
+                    SitePrdbId = video.Site == null ? (Guid?)null : video.Site.PrdbId,
                 })
             .SingleOrDefaultAsync(cancellationToken);
         if (row is null) return null;
@@ -189,7 +194,7 @@ public sealed class LibraryBrowse(FabDbContext context, OperationLogBrowse opera
             // total, so the surface says how many of them it is showing rather
             // than dropping the rest in silence.
             await operations.ReadAsync(null, null, videoId, 1, cancellationToken),
-            Sync.CatalogueAvailability.Notice(row.Video.Available, row.Video.MergedIntoId));
+            Sync.CatalogueAvailability.Notice(row.Video.Available, row.Video.MergedIntoId), row.SitePrdbId);
     }
 
     /// <summary>
@@ -297,7 +302,10 @@ public sealed record LibraryCard(
     DownloadState? ActiveDownloadState = null,
     DownloadSubmissionState? ActiveSubmissionState = null,
     int? DownloadPercent = null,
-    DownloadProblem? DownloadProblem = null);
+    DownloadProblem? DownloadProblem = null,
+    Guid? SitePrdbId = null,
+    string? Platform = null,
+    IReadOnlyList<Sync.PreviewActor>? Actors = null);
 public sealed record LibraryPage(
     IReadOnlyList<LibraryCard> Entries,
     LibraryFilters Filters,
@@ -327,4 +335,5 @@ public sealed record LibraryEntry(
     IReadOnlyList<LibraryActor> Actors,
     IReadOnlyList<LibraryFile> Files,
     OperationLogPage Operations,
-    string? CatalogueNotice = null);
+    string? CatalogueNotice = null,
+    Guid? SitePrdbId = null);

@@ -5,8 +5,8 @@ import { ListOrder, ListPage } from '../ui/ListPage.tsx'
 import { choice, useListAddress } from '../ui/paging.ts'
 import { SearchField } from '../ui/SearchField.tsx'
 import { VideoResults } from './ContextBrowse.tsx'
-import { filterLabels, quickFilters } from './videoChoices.ts'
-import { FavouritesFilter, VideoFilters } from './VideoFilters.tsx'
+import { filterLabels, platformChoice, quickFilters } from './videoChoices.ts'
+import { FansFilter, FavouritesFilter, VideoFilters } from './VideoFilters.tsx'
 
 const filters: readonly CatalogueVideoFilter[] = [
   ...quickFilters,
@@ -41,13 +41,14 @@ export function SearchScreen() {
   const { parameters, change } = useListAddress()
   const search = parameters.get('search') ?? ''
   const favourites = parameters.get('favourites') === 'true'
+  const platform = platformChoice(parameters)
   const filter = choice(parameters.get('filter'), filters, 'All')
   const availableSorts = search ? (['Relevance', ...sorts] as const) : sorts
   const defaultSort = search ? 'Relevance' : 'ReleaseDateDescending'
   const sort = choice(parameters.get('sort'), availableSorts, defaultSort)
   const videos = useGridQuery({
-    queryKey: ['catalogue', 'videos', search, filter, sort, favourites],
-    read: (page, signal) => listVideos(search, page, filter, sort, favourites, signal),
+    queryKey: ['catalogue', 'videos', search, filter, sort, favourites, platform],
+    read: (page, signal) => listVideos(search, page, filter, sort, favourites, platform, signal),
     rows: (data) => data.videos,
   })
   const total = Number(videos.data?.total ?? 0)
@@ -74,17 +75,18 @@ export function SearchScreen() {
         />
       </div>
       <VideoFilters choices={filters} filter={filter} order={order}>
+        <FansFilter platform={platform} />
         <FavouritesFilter active={favourites} />
       </VideoFilters>
       <VideoResults includeSite
         keepCard={filter === 'DownloadReady' || filter === 'Available'}
         empty={<>
           <strong>No videos found.</strong>
-          <p>{favourites ? 'No matching videos from your favourite Sites or Actors.' : filter === 'All'
+          <p>{platform !== 'All' ? 'Try another platform or clear the filters.' : favourites ? 'No matching videos from your favourite Sites or Actors.' : filter === 'All'
             ? 'Nothing in the local Catalogue has this title. Videos appear here as prdb syncs.'
             : `Nothing here is “${filterLabels[filter]}”.`}</p>
-          {(filter !== 'All' || favourites) && (
-            <button className={list.button} onClick={() => change({ filter: null, favourites: null })} type="button">Show all videos</button>
+          {(filter !== 'All' || favourites || platform !== 'All') && (
+            <button className={list.button} onClick={() => change({ filter: null, favourites: null, platform: null })} type="button">Clear filters</button>
           )}
         </>}
         of="the Catalogue"

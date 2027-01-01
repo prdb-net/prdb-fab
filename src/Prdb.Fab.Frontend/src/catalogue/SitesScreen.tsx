@@ -1,4 +1,4 @@
-import { useLocation, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 
 import { listSites, readSite, setFavouriteSite } from '../api/client.ts'
 import { useGridQuery } from '../ui/gridQuery.ts'
@@ -9,7 +9,7 @@ import list from '../ui/List.module.css'
 import { ListPage, ListResults } from '../ui/ListPage.tsx'
 import { useListAddress } from '../ui/paging.ts'
 import { SearchField } from '../ui/SearchField.tsx'
-import { ContextPage, DirectoryCard, DirectoryEmpty, ScopeControl, VideoResults } from './ContextBrowse.tsx'
+import { CatalogueFill, ContextPage, DirectoryCard, DirectoryEmpty, ScopeControl, VideoResults } from './ContextBrowse.tsx'
 import styles from './ContextBrowse.module.css'
 import { CardGrid, CardGridLoading } from './Grid.tsx'
 import { IgnoreSiteButton } from './IgnoreSite.tsx'
@@ -17,7 +17,7 @@ import { PreferenceButton } from './PreferenceButton.tsx'
 import { SiteMetadataView } from './SiteMetadata.tsx'
 import { siteKey, sitesKey } from './state.ts'
 import { SyncControl } from './SyncControl.tsx'
-import { filteredPath, gridFilter } from './videoChoices.ts'
+import { contextSelection, filteredPath, gridFilter } from './videoChoices.ts'
 import { VideoFilters } from './VideoFilters.tsx'
 
 export function SitesScreen() {
@@ -41,7 +41,7 @@ function SiteDirectory() {
 
   return (
     <ListPage
-      aside={<SyncControl surface="sites" />}
+      aside={<><Link to="/?view=sites">Active Sites</Link><SyncControl surface="sites" /></>}
       busy={sites.isFetching}
       count={sites.data && total.toLocaleString('en')}
       title="Sites"
@@ -98,16 +98,18 @@ function SiteDirectory() {
 
 function SiteScreen({ id }: { id: string }) {
   const location = useLocation()
-  const { parameters, change } = useListAddress()
+  const { parameters } = useListAddress()
   const search = parameters.get('search') ?? ''
-  const filter = gridFilter(parameters)
+  const selection = contextSelection(parameters)
+  const { filter, platform, days } = selection
   const answer = useGridQuery({
-    queryKey: siteKey(id, search, filter),
+    queryKey: siteKey(id, search, selection),
     read: async (page, signal) => {
-      const { site, videos } = await readSite(id, search, page, filter, signal)
+      const { site, videos } = await readSite(id, search, page, selection, signal)
       return { site, ...videos }
     },
     rows: (data) => data.videos,
+    refresh: (data) => data.site.videoLoad?.active ? 1500 : false,
   })
 
   if (answer.isPending) return <PageLoading label="Loading this Site" />
@@ -122,6 +124,9 @@ function SiteScreen({ id }: { id: string }) {
           <p className={styles.ignored}>You ignore this Site. Its Videos are offered nowhere else, and none of them is downloaded automatically.</p>
         )}
         <SiteMetadataView metadata={site.metadata} />
+        <div className={styles.siteFill}>
+          <CatalogueFill directory="sites" id={site.prdbId} progress={site.videoLoad} />
+        </div>
       </>}
       favourite={site && <>
         {!site.ignored && (
@@ -130,15 +135,14 @@ function SiteScreen({ id }: { id: string }) {
         <IgnoreSiteButton ignored={site.ignored} site={site} />
       </>}
       releasesTo={releasePath({ site: id }, location.pathname + location.search)}
-      filter={filter}
+      selection={selection}
       search={search}
-      setSearch={(value) => change({ search: value })}
       title={site?.title ?? 'Site'}
       total={answer.data?.total ?? 0}
     >
       <VideoResults
-        keepCard={filter === 'Available'}
-        empty={<strong>{search || filter !== 'All' ? 'No videos match these filters.' : 'No videos of this Site are known here yet.'}</strong>}
+        keepCard={filter === 'Available' || filter === 'DownloadReady'}
+        empty={<strong>{search || days || platform !== 'All' || filter !== 'All' ? 'No videos match these filters.' : 'No videos of this Site are known here yet.'}</strong>}
         of="this Site"
         query={answer}
       />

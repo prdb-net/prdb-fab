@@ -820,6 +820,8 @@ namespace Prdb.Fab.Infrastructure.Persistence.Migrations
                     b.HasIndex("PrdbId")
                         .IsUnique();
 
+                    b.HasIndex("ReleaseDate");
+
                     b.HasIndex("SiteId");
 
                     b.HasIndex("SiteReleasesDueSince")
@@ -2462,6 +2464,56 @@ namespace Prdb.Fab.Infrastructure.Persistence.Migrations
                         .HasAnnotation("PrdbFab:ExportClass", ExportClass.NotExported);
                 });
 
+            modelBuilder.Entity("Prdb.Fab.Infrastructure.Persistence.SiteVideoLoadStateRow", b =>
+                {
+                    b.Property<long>("SiteId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RequestedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ResumePage")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
+                    b.Property<int>("VideosSeen")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("SiteId");
+
+                    b.ToTable("site_video_load_state", (string)null);
+
+                    b
+                        .HasAnnotation("Fab:AccountClass", "AccountFree")
+                        .HasAnnotation("PrdbFab:ExportClass", ExportClass.NotExported);
+                });
+
+            modelBuilder.Entity("Prdb.Fab.Infrastructure.Persistence.SiteVideoLoadVideoRow", b =>
+                {
+                    b.Property<long>("SiteId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("VideoId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("LoadedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("SiteId", "VideoId");
+
+                    b.HasIndex("VideoId");
+
+                    b.ToTable("site_video_load_video", (string)null);
+
+                    b
+                        .HasAnnotation("Fab:AccountClass", "AccountFree")
+                        .HasAnnotation("PrdbFab:ExportClass", ExportClass.NotExported);
+                });
+
             modelBuilder.Entity("Prdb.Fab.Infrastructure.Persistence.UnmatchedFileRow", b =>
                 {
                     b.Property<Guid>("ArrivingFileId")
@@ -3058,6 +3110,36 @@ namespace Prdb.Fab.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Routine");
+                });
+
+            modelBuilder.Entity("Prdb.Fab.Infrastructure.Persistence.SiteVideoLoadStateRow", b =>
+                {
+                    b.HasOne("Prdb.Fab.Infrastructure.Persistence.CatalogueSiteRow", "Site")
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Site");
+                });
+
+            modelBuilder.Entity("Prdb.Fab.Infrastructure.Persistence.SiteVideoLoadVideoRow", b =>
+                {
+                    b.HasOne("Prdb.Fab.Infrastructure.Persistence.SiteVideoLoadStateRow", "Load")
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Prdb.Fab.Infrastructure.Persistence.CatalogueVideoRow", "Video")
+                        .WithMany()
+                        .HasForeignKey("VideoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Load");
+
+                    b.Navigation("Video");
                 });
 
             modelBuilder.Entity("Prdb.Fab.Infrastructure.Persistence.UnmatchedFileRow", b =>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 
-import type { CatalogueVideoFilter } from '../api/client.ts'
+import type { CataloguePlatform, CatalogueVideoFilter } from '../api/client.ts'
 import { Icon } from '../ui/Icon.tsx'
 import list from '../ui/List.module.css'
 import { useListAddress } from '../ui/paging.ts'
@@ -58,7 +58,34 @@ export function VideoFilters({ filter, choices = quickFilters, choose, order, ch
   )
 }
 
-export function FavouritesFilter({ active }: { active: boolean }) {
+export function FansFilter({ platform }: { platform: CataloguePlatform }) {
+  const { change } = useListAddress()
+  const active = platform !== 'All'
+  return (
+    <div className={list.fans}>
+      <button
+        aria-pressed={active}
+        className={list.chip}
+        onClick={() => change({ platform: active ? null : 'Fans' })}
+        title="Videos from OnlyFans and Fansly"
+        type="button"
+      >
+        Fans only
+      </button>
+      {active && (
+        <label className={list.status}>
+          <select aria-label="Fans platform" value={platform} onChange={(event) => change({ platform: event.target.value })}>
+            <option value="Fans">Both platforms</option>
+            <option value="OnlyFans">OnlyFans</option>
+            <option value="Fansly">Fansly</option>
+          </select>
+        </label>
+      )}
+    </div>
+  )
+}
+
+export function FavouritesFilter({ active, title = 'Videos from your favourite Sites or Actors' }: { active: boolean; title?: string }) {
   const { change } = useListAddress()
   return (
     <button
@@ -66,7 +93,7 @@ export function FavouritesFilter({ active }: { active: boolean }) {
       aria-pressed={active}
       className={`${list.chip} ${list.favourites}`}
       onClick={() => change({ favourites: active ? null : 'true' })}
-      title="Videos from your favourite Sites or Actors"
+      title={title}
       type="button"
     >
       <Icon active={active} name="favourite" /> <span>Favourites</span>

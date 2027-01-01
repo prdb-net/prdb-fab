@@ -65,22 +65,10 @@ export interface components {
       piercings: null | string
       createdAt: null | string
       updatedAt: null | string
-      videoLoad: null | components["schemas"]["ActorVideoLoadView"]
+      videoLoad: null | components["schemas"]["CatalogueFillView"]
       aliases?: null | components["schemas"]["ActorAlias"][]
       bios?: null | components["schemas"]["ActorBio"][]
       links?: null | components["schemas"]["ActorLink"][]
-    }
-    ActorVideoLoadStart: {
-      outcome: components["schemas"]["ActorVideoLoadStartOutcome"]
-      load: null | components["schemas"]["ActorVideoLoadView"]
-    }
-    ActorVideoLoadStartOutcome: "Started" | "AlreadyRunning" | "ActorNotFound"
-    ActorVideoLoadView: {
-      active: boolean
-      videosSeen: number | string
-      limit: number | string
-      requestedAt: string
-      completedAt: null | string
     }
     ActorVideos: {
       actor: components["schemas"]["ActorProfile"]
@@ -214,11 +202,45 @@ export interface components {
       favourite: boolean
       ignored: boolean
       metadata?: null | components["schemas"]["SiteMetadata"]
+      videoLoad?: null | components["schemas"]["CatalogueFillView"]
+    }
+    CatalogueActivityCard: {
+      prdbId: string
+      title: string
+      platform: null | string
+      representativeVideoId: null | number | string
+      videoCount: number | string
+      previousCount: number | string
+      dailyCounts: (number | string)[]
+      latestAddedAt: null | string
+      latestReleaseDate: null | string
+    }
+    CatalogueActivityPage: {
+      items: components["schemas"]["CatalogueActivityCard"][]
+      page: number | string
+      pageSize: number | string
+      total: number | string
+      through: string
+      recentWindowFilling: boolean
+    }
+    CatalogueDate: "Added" | "Released"
+    CatalogueFillOutcome: "Started" | "AlreadyRunning" | "NotFound"
+    CatalogueFillStart: {
+      outcome: components["schemas"]["CatalogueFillOutcome"]
+      load: null | components["schemas"]["CatalogueFillView"]
+    }
+    CatalogueFillView: {
+      active: boolean
+      videosSeen: number | string
+      limit: number | string
+      requestedAt: string
+      completedAt: null | string
     }
     CatalogueLink: {
       label: null | string
       url: null | string
     }
+    CataloguePlatform: "All" | "Fans" | "OnlyFans" | "Fansly"
     CatalogueScope: "Favourites" | "All" | "Ignored"
     CatalogueSyncOutcome: "Pending" | "Scheduled" | "Current" | "Deferred" | "Failed"
     CatalogueSyncState: {
@@ -365,6 +387,8 @@ export interface components {
       filedAt: string
       qualities: string[]
       catalogueNotice: null | string
+      sitePrdbId: null | string
+      actors: components["schemas"]["PreviewActor"][]
     }
     DashboardDownload: {
       id: string
@@ -615,6 +639,9 @@ export interface components {
       activeSubmissionState?: null | components["schemas"]["DownloadSubmissionState"]
       downloadPercent?: null | number | string
       downloadProblem?: null | components["schemas"]["DownloadProblem"]
+      sitePrdbId?: null | string
+      platform?: null | string
+      actors?: null | components["schemas"]["PreviewActor"][]
     }
     LibraryEntry: {
       id: string
@@ -630,6 +657,7 @@ export interface components {
       files: components["schemas"]["LibraryFile"][]
       operations: components["schemas"]["OperationLogPage"]
       catalogueNotice?: null | string
+      sitePrdbId?: null | string
     }
     LibraryEntryDeleteFile: {
       id: string
@@ -1356,6 +1384,9 @@ export interface components {
       activeSubmissionState?: null | components["schemas"]["DownloadSubmissionState"]
       downloadPercent?: null | number | string
       downloadProblem?: null | components["schemas"]["DownloadProblem"]
+      createdAtUtc?: null | string
+      platform?: null | string
+      actors?: null | components["schemas"]["PreviewActor"][]
     }
     VideoChangeProgress: {
       baselineCompletedAt: null | string

@@ -435,11 +435,12 @@ Platform is the hosting service, distinct from the studio Network. No account
 owner is inferred from a Video's Actor credits.
 _Avoid_: Mirror, Corpus, Metadata store, Cache
 
-**Actor Catalogue Fill**:
-The person-requested addition of up to the latest 500 Videos credited to one
-Actor, ordered by Release Date and prepared with their current Catalogue
-details. Its current bounded result is pinned and a later request replaces it;
-it is neither a complete filmography nor a global Video mirror.
+**Catalogue Fill**:
+The person-requested addition of up to the latest 500 Videos belonging to one
+Site or credited to one Actor, ordered by Release Date and prepared with their
+current Catalogue details. Each Site Catalogue Fill or Actor Catalogue Fill
+pins its own bounded result. A later request for the same Site or Actor
+replaces that result.
 _Avoid_: Actor sync, Filmography import, Full backfill
 
 **Recent Window**:
@@ -476,7 +477,7 @@ _Avoid_: Lightbox, Quick look, Detail page, Modal
 Said of a row the tool must keep because something local points at it — a
 catalogue video behind a library entry, a wanted video, a download or a review
 queue entry, or a cached release that was downloaded, consumed, or identified as
-a video still wanted, or the current result of an Actor Catalogue Fill. What is
+a video still wanted, or the current result of a Catalogue Fill. What is
 not pinned may be dropped to keep the catalogue and the indexer cache bounded.
 _Avoid_: Locked, Retained, Held, Kept
 

@@ -1,10 +1,15 @@
 namespace Prdb.Fab.Infrastructure.Persistence;
 
 /// <summary>The durable position of one person-requested Actor Catalogue Fill.</summary>
-public sealed class ActorVideoLoadStateRow
+public sealed class ActorVideoLoadStateRow : CatalogueFillStateRow
 {
     public long ActorId { get; set; }
     public CatalogueActorRow? Actor { get; set; }
+}
+
+/// <summary>Progress shared by the two independent kinds of Catalogue Fill.</summary>
+public abstract class CatalogueFillStateRow
+{
     public int ResumePage { get; set; } = 1;
     public int VideosSeen { get; set; }
     public DateTimeOffset RequestedAt { get; set; }

@@ -13,14 +13,13 @@ import {
 import { useGridQuery } from '../ui/gridQuery.ts'
 import list from '../ui/List.module.css'
 import { ListOrder, ListPage } from '../ui/ListPage.tsx'
-import { choice, useListAddress } from '../ui/paging.ts'
+import { useListAddress } from '../ui/paging.ts'
+import { ActiveScreen, DiscoveryTabs } from './ActiveScreen.tsx'
 import { VideoResults } from './ContextBrowse.tsx'
 import { arrivalsKey, whatsNewKey } from './state.ts'
-import { quickFilters } from './videoChoices.ts'
-import { FavouritesFilter, VideoFilters } from './VideoFilters.tsx'
+import { browseFilter, browseFilters, platformChoice } from './videoChoices.ts'
+import { FansFilter, FavouritesFilter, VideoFilters } from './VideoFilters.tsx'
 import styles from './WhatsNewScreen.module.css'
-
-const filters = [...quickFilters, 'DownloadReady'] as const
 
 /**
  * What's New, and the landing page. ADR 0013 calls it that and it is what the
@@ -32,19 +31,26 @@ const filters = [...quickFilters, 'DownloadReady'] as const
  * spends no budget, which is ADR 0018's rule that refreshing never causes work.
  */
 export function WhatsNewScreen() {
+  const { parameters } = useListAddress()
+  const view = parameters.get('view')
+  return view === 'sites' || view === 'actors' ? <ActiveScreen key={view} directory={view} /> : <NewVideos />
+}
+
+function NewVideos() {
   const cache = useQueryClient()
   const { parameters, change } = useListAddress()
   const latest = parameters.get('order') === 'latest'
   const favourites = parameters.get('favourites') === 'true'
-  const filter = choice(parameters.get('filter'), filters, parameters.get('ready') === 'true' ? 'DownloadReady' : 'All')
-  const narrowed = favourites || filter !== 'All'
+  const filter = browseFilter(parameters)
+  const platform = platformChoice(parameters)
+  const narrowed = favourites || filter !== 'All' || platform !== 'All'
   const whole = !latest && !narrowed
 
   const videos = useGridQuery({
-    queryKey: whatsNewKey(latest, favourites, filter),
+    queryKey: whatsNewKey(latest, favourites, filter, platform),
     read: (page, signal): Promise<VideoPage | WhatsNewPage> => whole
       ? listWhatsNew(page, signal)
-      : listVideos('', page, filter, latest ? 'ReleaseDateDescending' : 'CreatedDescending', favourites, signal),
+      : listVideos('', page, filter, latest ? 'ReleaseDateDescending' : 'CreatedDescending', favourites, platform, signal),
     rows: (data) => data.videos,
   })
   const total = Number(videos.data?.total ?? 0)
@@ -89,7 +95,9 @@ export function WhatsNewScreen() {
       ].filter(Boolean).join(' ')}
       title="What’s new"
     >
-      <VideoFilters choices={filters} filter={filter} order={order(true)}>
+      <DiscoveryTabs />
+      <VideoFilters choices={browseFilters} filter={filter} order={order(true)}>
+        <FansFilter platform={platform} />
         <FavouritesFilter active={favourites} />
       </VideoFilters>
       <VideoResults includeSite
@@ -98,7 +106,7 @@ export function WhatsNewScreen() {
           <strong>{narrowed ? 'No videos match these filters.' : 'Your Catalogue is on its way.'}</strong>
           <p>{narrowed ? 'Try a broader view to see more videos.' : 'Videos appear here as prdb syncs in the background.'}</p>
           {narrowed && (
-            <button className={list.button} onClick={() => change({ favourites: null, ready: null, filter: null })} type="button">
+            <button className={list.button} onClick={() => change({ favourites: null, ready: null, filter: null, platform: null })} type="button">
               Clear filters
             </button>
           )}

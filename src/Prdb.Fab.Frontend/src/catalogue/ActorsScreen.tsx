@@ -1,9 +1,7 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useLocation, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 
 import {
   listActors,
-  loadLatestActorVideos,
   readActor,
   setFavouriteActor,
   type ActorVideos,
@@ -17,13 +15,13 @@ import list from '../ui/List.module.css'
 import { ListPage, ListResults } from '../ui/ListPage.tsx'
 import { useListAddress } from '../ui/paging.ts'
 import { SearchField } from '../ui/SearchField.tsx'
-import { ContextPage, DirectoryCard, DirectoryEmpty, ScopeControl, VideoResults } from './ContextBrowse.tsx'
+import { CatalogueFill, ContextPage, DirectoryCard, DirectoryEmpty, ScopeControl, VideoResults } from './ContextBrowse.tsx'
 import styles from './ContextBrowse.module.css'
 import { CachedArtwork, CardGrid, CardGridLoading } from './Grid.tsx'
 import { PreferenceButton } from './PreferenceButton.tsx'
 import { actorKey, actorsKey } from './state.ts'
 import { SyncControl } from './SyncControl.tsx'
-import { filteredPath, gridFilter } from './videoChoices.ts'
+import { contextSelection, filteredPath, gridFilter } from './videoChoices.ts'
 import { VideoFilters } from './VideoFilters.tsx'
 
 export function ActorsScreen() {
@@ -46,7 +44,7 @@ function ActorDirectory() {
 
   return (
     <ListPage
-      aside={<SyncControl surface="actors" />}
+      aside={<><Link to="/?view=actors">Active Actors</Link><SyncControl surface="actors" /></>}
       busy={actors.isFetching}
       count={actors.data && total.toLocaleString('en')}
       title="Actors"
@@ -85,13 +83,14 @@ function ActorDirectory() {
 
 function ActorScreen({ id }: { id: string }) {
   const location = useLocation()
-  const { parameters, change } = useListAddress()
+  const { parameters } = useListAddress()
   const search = parameters.get('search') ?? ''
-  const filter = gridFilter(parameters)
+  const selection = contextSelection(parameters)
+  const { filter, platform, days } = selection
   const answer = useGridQuery({
-    queryKey: actorKey(id, search, filter),
+    queryKey: actorKey(id, search, selection),
     read: async (page, signal) => {
-      const { actor, videos } = await readActor(id, search, page, filter, signal)
+      const { actor, videos } = await readActor(id, search, page, selection, signal)
       return { actor, ...videos }
     },
     rows: (data) => data.videos,
@@ -110,15 +109,15 @@ function ActorScreen({ id }: { id: string }) {
         <PreferenceButton active={actor.favourite} write={(desired) => setFavouriteActor(actor.prdbId, desired)} />
       )}
       releasesTo={releasePath({ actor: id }, location.pathname + location.search)}
-      filter={filter}
+      selection={selection}
+      actor
       search={search}
-      setSearch={(value) => change({ search: value })}
       title={actor?.title ?? 'Actor'}
       total={answer.data?.total ?? 0}
     >
       <VideoResults includeSite
-        keepCard={filter === 'Available'}
-        empty={<strong>{search || filter !== 'All' ? 'No videos match these filters.' : 'No videos of this Actor are known here yet.'}</strong>}
+        keepCard={filter === 'Available' || filter === 'DownloadReady'}
+        empty={<strong>{search || days || platform !== 'All' || filter !== 'All' ? 'No videos match these filters.' : 'No videos of this Actor are known here yet.'}</strong>}
         of="this Actor"
         query={answer}
       />
@@ -131,11 +130,6 @@ function countVideos(count: number | string): string {
 }
 
 function ActorProfileDetails({ actor }: { actor: ActorVideos['actor'] }) {
-  const queries = useQueryClient()
-  const load = useMutation({
-    mutationFn: () => loadLatestActorVideos(actor.prdbId),
-    onSuccess: () => queries.invalidateQueries({ queryKey: ['catalogue', 'actors', actor.prdbId] }),
-  })
   const aliases = actor.aliases?.map((alias) => alias.name).join(', ')
   const facts = [
     ['Also known as', aliases],
@@ -154,7 +148,6 @@ function ActorProfileDetails({ actor }: { actor: ActorVideos['actor'] }) {
     ['Tattoos', actor.tattoos],
     ['Piercings', actor.piercings],
   ].filter((entry): entry is [string, string] => Boolean(entry[1]))
-  const videoLoad = actor.videoLoad
 
   return (
     <section className={styles.actorProfile}>
@@ -173,16 +166,7 @@ function ActorProfileDetails({ actor }: { actor: ActorVideos['actor'] }) {
             ))}
           </nav>
         )}
-        <div className={styles.actorLoad}>
-          <button disabled={load.isPending || videoLoad?.active} onClick={() => load.mutate()} type="button">
-            {videoLoad?.active ? 'Loading latest Videos…' : load.isPending ? 'Starting…' : 'Load latest 500 Videos'}
-          </button>
-          {videoLoad?.active && <span>{Number(videoLoad.videosSeen)} of up to 500 read</span>}
-          {!videoLoad?.active && videoLoad?.completedAt && (
-            <span>Last loaded {new Date(videoLoad.completedAt).toLocaleString()} · {Number(videoLoad.videosSeen)} Videos</span>
-          )}
-          {load.isError && <span role="alert">{load.error.message}</span>}
-        </div>
+        <CatalogueFill directory="actors" id={actor.prdbId} progress={actor.videoLoad} />
       </div>
       {(facts.length > 0 || Boolean(actor.bios?.length)) && <div className={styles.actorDetails}>
         <InfoHelp label="About this Actor">

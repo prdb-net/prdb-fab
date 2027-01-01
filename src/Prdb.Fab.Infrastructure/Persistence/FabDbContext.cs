@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
@@ -72,6 +73,10 @@ public sealed class FabDbContext(DbContextOptions<FabDbContext> options) : DbCon
     public DbSet<ActorVideoLoadStateRow> ActorVideoLoadStates => Set<ActorVideoLoadStateRow>();
 
     public DbSet<ActorVideoLoadVideoRow> ActorVideoLoadVideos => Set<ActorVideoLoadVideoRow>();
+
+    public DbSet<SiteVideoLoadStateRow> SiteVideoLoadStates => Set<SiteVideoLoadStateRow>();
+
+    public DbSet<SiteVideoLoadVideoRow> SiteVideoLoadVideos => Set<SiteVideoLoadVideoRow>();
 
     public DbSet<CatalogueImageRow> CatalogueImages => Set<CatalogueImageRow>();
 
@@ -174,6 +179,29 @@ public sealed class FabDbContext(DbContextOptions<FabDbContext> options) : DbCon
     private static readonly ValueConverter<DateTimeOffset?, DateTime?> OptionalUtcTimestamp = new(
         value => value!.Value.UtcDateTime,
         stored => new DateTimeOffset(stored!.Value, TimeSpan.Zero));
+
+    // One WAL snapshot across several related reads. EF's default transaction
+    // reserves SQLite's writer slot even for a reader. Defer it so sync can
+    // keep writing while a ranking and its day-by-day counts are read.
+    internal async Task<T> ReadSnapshotAsync<T>(Func<Task<T>> read, CancellationToken cancellationToken)
+    {
+        if (Database.CurrentTransaction is not null) return await read();
+
+        await Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            var connection = (SqliteConnection)Database.GetDbConnection();
+            await using var transaction = connection.BeginTransaction(deferred: true);
+            await using var enlisted = await Database.UseTransactionAsync(transaction, cancellationToken);
+            var result = await read();
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        }
+        finally
+        {
+            await Database.CloseConnectionAsync();
+        }
+    }
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -318,6 +346,7 @@ public sealed class FabDbContext(DbContextOptions<FabDbContext> options) : DbCon
             // the same second must not swap places between two requests for
             // the same page.
             video.HasIndex(row => new { row.CreatedAtUtc, row.Id });
+            video.HasIndex(row => row.ReleaseDate);
 
             video.HasOne(row => row.Site)
                 .WithMany()
@@ -461,6 +490,28 @@ public sealed class FabDbContext(DbContextOptions<FabDbContext> options) : DbCon
             loaded.HasKey(row => new { row.ActorId, row.VideoId });
             loaded.Declares(AccountClass.AccountFree);
             loaded.HasOne(row => row.Load).WithMany().HasForeignKey(row => row.ActorId)
+                .OnDelete(DeleteBehavior.Cascade);
+            loaded.HasOne(row => row.Video).WithMany().HasForeignKey(row => row.VideoId)
+                .OnDelete(DeleteBehavior.Cascade);
+            loaded.HasIndex(row => row.VideoId);
+        });
+
+        builder.Entity<SiteVideoLoadStateRow>(state =>
+        {
+            state.ToTable("site_video_load_state");
+            state.HasKey(row => row.SiteId);
+            state.Declares(AccountClass.AccountFree);
+            state.Property(row => row.ResumePage).HasDefaultValue(1);
+            state.HasOne(row => row.Site).WithMany().HasForeignKey(row => row.SiteId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<SiteVideoLoadVideoRow>(loaded =>
+        {
+            loaded.ToTable("site_video_load_video");
+            loaded.HasKey(row => new { row.SiteId, row.VideoId });
+            loaded.Declares(AccountClass.AccountFree);
+            loaded.HasOne(row => row.Load).WithMany().HasForeignKey(row => row.SiteId)
                 .OnDelete(DeleteBehavior.Cascade);
             loaded.HasOne(row => row.Video).WithMany().HasForeignKey(row => row.VideoId)
                 .OnDelete(DeleteBehavior.Cascade);
