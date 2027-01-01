@@ -15,9 +15,12 @@ export function returnPage(from: string | null) {
   if (!from || !from.startsWith('/') || from.startsWith('//') || /[\\\r\n\t]/.test(from)) return null
   const [path, query] = from.split(/[?#]/)
   const detail = /^\/(sites|actors|library|downloads)\/[\w-]+$/.exec(path)
-  const label = detail ? details[detail[1]] : pages[path]
+  const parameters = new URLSearchParams(query)
+  const view = path === '/' && parameters.get('view')
+  const label = detail ? details[detail[1]]
+    : view === 'sites' ? 'Active Sites' : view === 'actors' ? 'Active Actors' : pages[path]
   if (!label) return null
-  return { to: from, label: new URLSearchParams(query).has('preview') ? 'Video preview' : label }
+  return { to: from, label: parameters.has('preview') ? 'Video preview' : label }
 }
 
 export function withReturn(path: string, from: string) {

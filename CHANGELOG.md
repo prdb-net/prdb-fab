@@ -19,6 +19,25 @@ before changing the tag — the backup file is deliberately not the whole of it.
 
 ## [Unreleased]
 
+## [0.33.0] - 2027-01-01
+
+### Added
+
+- **Fans only** in Search and What's new shows OnlyFans and Fansly together
+  or either platform on its own. Combine it with a title, video status,
+  Favourites and your preferred order.
+- Select the Site or an Actor under a video to open their latest releases.
+  The other credits expand in place. Returning restores the list and its
+  filters. You can also order a profile by when prdb added the videos.
+- **Active Sites** and **Active Actors** in What's new show who added or
+  released the most videos today, over seven days or over thirty days. Choose
+  **Trending** for the largest increases over the preceding period. Each row
+  opens the videos behind its count. **Show all videos** opens the full local
+  selection for that Site or Actor.
+- A Site now offers the same **Load latest 500 Videos** action as an Actor.
+  It asks prdb for the latest releases in the background and keeps the current
+  selection locally. Opening a profile alone never starts this work.
+
 ## [0.32.0] - 2027-01-01
 
 ### Added

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import { readCatalogueSync, syncCatalogue } from '../api/client.ts'
+import { relativeTime } from '../ui/relativeDate.ts'
 import styles from './SyncControl.module.css'
 
 type Surface = 'wanted' | 'actors' | 'sites'
@@ -76,13 +77,4 @@ export function SyncControl({ surface }: { surface: Surface }) {
       </button>
     </div>
   )
-}
-
-function relativeTime(at: string) {
-  const minutes = Math.max(0, Math.floor((Date.now() - new Date(at).getTime()) / 60_000))
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
-  return `${Math.floor(hours / 24)}d ago`
 }

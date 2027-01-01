@@ -118,7 +118,26 @@
   gap: 0.75rem;
 }
 
-.actorLoad {
+.window, .siteFill {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem .875rem;
+  margin-bottom: 1rem;
+}
+
+.window {
+  color: var(--text-quiet);
+  font-size: .875rem;
+}
+
+.siteFill .catalogueFill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.catalogueFill {
   align-items: start;
   color: var(--text-quiet);
   display: grid;
@@ -127,7 +146,7 @@
   justify-items: start;
 }
 
-.actorLoad button {
+.catalogueFill button {
   background: var(--surface-raised);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -137,7 +156,7 @@
   padding: 0.5rem 0.8rem;
 }
 
-.actorLoad button:disabled {
+.catalogueFill button:disabled {
   cursor: default;
   opacity: 0.6;
 }

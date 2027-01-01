@@ -55,4 +55,7 @@ public enum PinReason
 
     /// <summary>A person-requested Actor Catalogue Fill names the video.</summary>
     ActorCatalogueFill,
+
+    /// <summary>A person-requested Site Catalogue Fill names the video.</summary>
+    SiteCatalogueFill,
 }

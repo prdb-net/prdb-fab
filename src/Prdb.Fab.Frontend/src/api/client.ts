@@ -73,7 +73,18 @@ export type SitePage = Schema['SitePage']
 export type SiteVideos = Schema['SiteVideos']
 export type ActorPage = Schema['ActorPage']
 export type ActorVideos = Schema['ActorVideos']
-export type ActorVideoLoadStart = Schema['ActorVideoLoadStart']
+export type CataloguePlatform = Schema['CataloguePlatform']
+export type CatalogueDate = Schema['CatalogueDate']
+export type CatalogueActivityPage = Schema['CatalogueActivityPage']
+export type CatalogueFillView = Schema['CatalogueFillView']
+export type Directory = 'sites' | 'actors'
+export type VideoSelection = {
+  filter: CatalogueVideoFilter
+  platform: CataloguePlatform
+  date: CatalogueDate
+  days?: string
+  through?: string
+}
 export type ReleasePage = Schema['ReleasePage']
 export type IdentificationState = Schema['IdentificationState']
 export type ManualSearchView = Schema['ManualSearchView']
@@ -450,11 +461,14 @@ export async function listVideos(
   page: number,
   filter: CatalogueVideoFilter,
   sort: CatalogueVideoSort,
-  favouritesOnly = false,
+  favouritesOnly: boolean,
+  platform: CataloguePlatform,
   signal?: AbortSignal,
 ): Promise<VideoPage> {
   return json<VideoPage>(
-    await fetch(`/api/catalogue/videos?${parameters({ search, page: String(page), filter, sort, favouritesOnly: favouritesOnly ? 'true' : undefined })}`, { signal }),
+    await fetch(`/api/catalogue/videos?${parameters({
+      search, page: String(page), filter, sort, platform, favouritesOnly: favouritesOnly ? 'true' : undefined,
+    })}`, { signal }),
   )
 }
 
@@ -527,11 +541,11 @@ export async function readSite(
   prdbId: string,
   search: string,
   page: number,
-  filter: CatalogueVideoFilter,
+  selection: VideoSelection,
   signal?: AbortSignal,
 ): Promise<SiteVideos> {
   return json<SiteVideos>(
-    await fetch(`/api/catalogue/sites/${segment(prdbId)}?${parameters({ search, page: String(page), filter })}`, { signal }),
+    await fetch(`/api/catalogue/sites/${segment(prdbId)}?${parameters({ search, page: String(page), ...selection })}`, { signal }),
   )
 }
 
@@ -580,16 +594,32 @@ export async function readActor(
   prdbId: string,
   search: string,
   page: number,
-  filter: CatalogueVideoFilter,
+  selection: VideoSelection,
   signal?: AbortSignal,
 ): Promise<ActorVideos> {
   return json<ActorVideos>(
-    await fetch(`/api/catalogue/actors/${segment(prdbId)}?${parameters({ search, page: String(page), filter })}`, { signal }),
+    await fetch(`/api/catalogue/actors/${segment(prdbId)}?${parameters({ search, page: String(page), ...selection })}`, { signal }),
   )
 }
 
-export async function loadLatestActorVideos(prdbId: string): Promise<ActorVideoLoadStart> {
-  return post<ActorVideoLoadStart>(`/api/catalogue/actors/${segment(prdbId)}/latest-videos`)
+export async function loadLatestVideos(directory: Directory, prdbId: string): Promise<Schema['CatalogueFillStart']> {
+  return post<Schema['CatalogueFillStart']>(`/api/catalogue/${directory}/${segment(prdbId)}/latest-videos`)
+}
+
+export async function listActive(
+  directory: Directory,
+  page: number,
+  selection: VideoSelection,
+  favouritesOnly: boolean,
+  trending: boolean,
+  signal?: AbortSignal,
+): Promise<CatalogueActivityPage> {
+  const query = parameters({
+    ...selection, page: String(page),
+    favouritesOnly: favouritesOnly ? 'true' : undefined,
+    trending: trending ? 'true' : undefined,
+  })
+  return json<CatalogueActivityPage>(await fetch(`/api/catalogue/whats-new/${directory}?${query}`, { signal }))
 }
 
 export async function listReleases(filters: {

@@ -4,13 +4,15 @@ import { Link, useLocation } from 'react-router'
 
 import { setWanted, type LibraryPage, type VideoActivity, type VideoCard } from '../api/client.ts'
 import { Icon } from '../ui/Icon.tsx'
-import { relativeDate } from '../ui/relativeDate.ts'
+import list from '../ui/List.module.css'
+import { relativeDate, relativeTime } from '../ui/relativeDate.ts'
 import { downloadLabel, useGridActivity, type DownloadStatus } from './activity.ts'
 import { CardActions } from './CardActions.tsx'
 import { DownloadProblemLink } from './DownloadProblemLink.tsx'
 import styles from './Grid.module.css'
 import { PreferenceMark, PreferenceProblem } from './PreferenceButton.tsx'
 import { usePreference } from './toggle.ts'
+import { actorPath } from './videoChoices.ts'
 
 type LibraryCard = LibraryPage['entries'][number]
 
@@ -75,7 +77,7 @@ export function LibraryGrid({
             artwork={<Artwork fallbackLabel={entry.site ?? undefined} title={entry.title} videoId={entry.artworkId} />}
             key={entry.id}
             menu={menu(entry)}
-            meta={<SiteAndDate releaseDate={entry.releaseDate} site={entry.site} />}
+            meta={<VideoMetadata video={entry} from={location.pathname + location.search} />}
             note={entry.catalogueNotice}
             prdbId={entry.id}
             problem={<DownloadProblemLink problem={(states.get(entry.id) ?? entry).downloadProblem} returnTo={location.pathname + location.search} title={entry.title} />}
@@ -138,7 +140,7 @@ const CatalogueCard = memo(function CatalogueCard({
       mark={!video.siteIgnored && (
         <PreferenceMark icon="wanted" label={video.wanted ? 'Remove from Wanted' : 'Mark Wanted'} preference={wanted} />
       )}
-      meta={<SiteAndDate releaseDate={video.releaseDate} site={video.site} />}
+      meta={<VideoMetadata video={video} from={returnTo} />}
       note={noteOf(video)}
       onOpen={() => onOpen(video.prdbId)}
       prdbId={video.prdbId}
@@ -154,7 +156,7 @@ const CatalogueCard = memo(function CatalogueCard({
 })
 
 /**
- * One card: a picture with at most three things on it, a title, one line, and
+ * One card: a picture with at most three things on it, a title, its credits, and
  * what can be done.
  *
  * It has a destination or a way to open in place, never both — two answers to
@@ -233,19 +235,58 @@ export function Card({
   )
 }
 
-/**
- * The Site and the release date, in one line and in that order: the Site is
- * what a person recognises, and the date is what tells two releases of one
- * scene apart — so it is the Site that gives way when both do not fit.
- */
-function SiteAndDate({ site, releaseDate }: { site: string | null; releaseDate: string | null }) {
+/** The title still opens the Video. Each credit has its own destination. */
+export function VideoMetadata({ video, from }: {
+  video: Pick<LibraryCard, 'site' | 'sitePrdbId' | 'platform' | 'actors'> & Partial<Pick<VideoCard, 'releaseDate' | 'createdAtUtc'>>
+  from: string
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const [path, query] = from.split('?')
+  const parameters = new URLSearchParams(query)
+  const added = video.createdAtUtc && (
+    (path === '/' && parameters.get('order') !== 'latest') ||
+    parameters.get('sort') === 'CreatedDescending' || parameters.get('date') === 'Added'
+  ) ? video.createdAtUtc : null
+  const { site, sitePrdbId, platform, releaseDate } = video
+  const actors = video.actors ?? []
+  const siteLabel = [site, platform].filter(Boolean).join(' · ')
   return (
-    <>
-      {site && <span className={styles.site} title={site}>{site}</span>}
-      {releaseDate && (
-        <time dateTime={releaseDate} title={`Released ${releaseDate}`}>{relativeDate(releaseDate)}</time>
+    <div className={styles.metadata}>
+      <div className={styles.byline}>
+        {site && (sitePrdbId && path !== `/sites/${sitePrdbId}`
+          ? <Link className={styles.site} title={siteLabel} to={withReturn(`/sites/${sitePrdbId}`, from)}>{site}</Link>
+          : <span className={styles.site} title={siteLabel}>{site}</span>)}
+        {site && platform && !site.toLowerCase().includes(platform.toLowerCase()) && (
+          <span className={styles.platform} title={platform}>{platform}</span>
+        )}
+        {added
+          ? <time dateTime={added} title={`Added to prdb ${new Date(added).toLocaleString()}`}>{relativeTime(added)}</time>
+          : releaseDate && <time dateTime={releaseDate} title={`Released ${releaseDate}`}>{relativeDate(releaseDate)}</time>}
+      </div>
+      {actors.length > 0 && (
+        <div className={expanded ? styles.expanded : styles.credits}>
+          {actors.slice(0, expanded ? undefined : 2).map((actor) => (
+            path === `/actors/${actor.prdbId}`
+              ? <span title={actor.name} key={actor.prdbId}>{actor.name}</span>
+              : <Link title={actor.name} key={actor.prdbId} to={actorPath(actor.prdbId, from)}>{actor.name}</Link>
+          ))}
+          {actors.length > 1 && (
+            <button
+              aria-expanded={expanded}
+              className={!expanded && actors.length === 2 ? styles.narrow : undefined}
+              onClick={() => setExpanded(!expanded)}
+              type="button"
+            >
+              {expanded ? <>Less<span className={list.srOnly}> · Collapse Actors</span></> : <>
+                <span className={styles.wide}>+{actors.length - 2}</span>
+                <span className={styles.narrow}>+{actors.length - 1}</span>
+                <span className={list.srOnly}> · Show all {actors.length} Actors</span>
+              </>}
+            </button>
+          )}
+        </div>
       )}
-    </>
+    </div>
   )
 }
 

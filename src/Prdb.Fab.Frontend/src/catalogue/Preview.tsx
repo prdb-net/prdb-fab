@@ -16,6 +16,7 @@ import {
 } from '../api/client.ts'
 import { useDownloadFeedback } from '../download/DownloadFeedback.tsx'
 import { withReturn } from '../ui/navigation.tsx'
+import { actorPath } from './videoChoices.ts'
 import { SiteMetadataView, VideoDescription } from './SiteMetadata.tsx'
 import { downloadLabel } from './activity.ts'
 import { CardActions } from './CardActions.tsx'
@@ -814,7 +815,7 @@ function People({ preview, video, from }: { preview?: VideoPreview; video?: Vide
           <dt>{actors.length === 1 ? 'Actor' : 'Actors'}</dt>
           <dd className={styles.credits}>
             {actors.map((actor) => (
-              <Link key={actor.prdbId} to={withReturn(`/actors/${actor.prdbId}`, from)}>{actor.name}</Link>
+              <Link key={actor.prdbId} to={actorPath(actor.prdbId, from)}>{actor.name}</Link>
             ))}
           </dd>
         </>

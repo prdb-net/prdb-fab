@@ -1,12 +1,13 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import type { UseInfiniteQueryResult } from '@tanstack/react-query'
+import { useMutation, useQueryClient, type UseInfiniteQueryResult } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router'
 
-import type { AccountPreferenceVerdict, CatalogueVideoFilter, VideoCard } from '../api/client.ts'
+import { loadLatestVideos, type AccountPreferenceVerdict, type CatalogueFillView, type Directory, type VideoCard, type VideoSelection } from '../api/client.ts'
 import type { GridData } from '../ui/gridQuery.ts'
 import { Icon } from '../ui/Icon.tsx'
 import list from '../ui/List.module.css'
-import { ListPage, ListResults } from '../ui/ListPage.tsx'
+import { ListOrder, ListPage, ListResults } from '../ui/ListPage.tsx'
+import { useListAddress } from '../ui/paging.ts'
 import { SearchField } from '../ui/SearchField.tsx'
 import { StartedDownload, useGridActivity } from './activity.ts'
 import { ArtworkFallback, CachedArtwork, Card, CardGridLoading, Grid } from './Grid.tsx'
@@ -16,7 +17,8 @@ import { PreviewOverlay } from './Preview.tsx'
 import { usePreview } from './preview.ts'
 import styles from './ContextBrowse.module.css'
 import { usePreference } from './toggle.ts'
-import { VideoFilters } from './VideoFilters.tsx'
+import { browseFilters, periodLabel } from './videoChoices.ts'
+import { FansFilter, VideoFilters } from './VideoFilters.tsx'
 
 export type DirectoryScope = 'Favourites' | 'All' | 'Ignored'
 
@@ -113,6 +115,32 @@ export function DirectoryEmpty({ noun, scope, filtered = false, showAll }: {
   ) : <strong>No {noun}s match these filters.</strong>
 }
 
+/** Only this explicit request can extend the local Catalogue for a Site or Actor. */
+export function CatalogueFill({ directory, id, progress }: {
+  directory: Directory
+  id: string
+  progress?: CatalogueFillView | null
+}) {
+  const queries = useQueryClient()
+  const load = useMutation({
+    mutationFn: () => loadLatestVideos(directory, id),
+    onSuccess: () => queries.invalidateQueries({ queryKey: ['catalogue', directory, id] }),
+  })
+  const limit = Number(progress?.limit ?? 500)
+  return (
+    <div className={styles.catalogueFill}>
+      <button disabled={load.isPending || progress?.active} onClick={() => load.mutate()} type="button">
+        {progress?.active ? 'Loading latest Videos…' : load.isPending ? 'Starting…' : `Load latest ${limit} Videos`}
+      </button>
+      {progress?.active && <span role="status">{Number(progress.videosSeen)} of up to {limit} read</span>}
+      {!progress?.active && progress?.completedAt && (
+        <span>Last loaded {new Date(progress.completedAt).toLocaleString()} · {Number(progress.videosSeen)} Videos</span>
+      )}
+      {load.isError && <span role="alert">{load.error.message}</span>}
+    </div>
+  )
+}
+
 /** The frame of one Site's or one Actor's Videos. */
 export function ContextPage({
   title,
@@ -122,9 +150,9 @@ export function ContextPage({
   releasesTo,
   favourite,
   detail,
-  filter,
+  selection,
+  actor = false,
   search,
-  setSearch,
   children,
 }: {
   title: string
@@ -134,24 +162,45 @@ export function ContextPage({
   releasesTo: string
   favourite: ReactNode
   detail?: ReactNode
-  filter: CatalogueVideoFilter
+  selection: VideoSelection
+  actor?: boolean
   search: string
-  setSearch: (search: string) => void
   children: ReactNode
 }) {
+  const { change } = useListAddress()
+  const { date, filter, days, through, platform } = selection
+  const order = (
+    <ListOrder label="Order" value={date} onChange={(value) => change({ date: value === 'Added' ? 'Added' : null })}>
+      <option value="Released">Latest releases</option>
+      <option value="Added">Recently added</option>
+    </ListOrder>
+  )
   return (
     <ListPage
       back={back}
+      order={order}
       aside={<>{favourite}<Link className={styles.releasesLink} to={releasesTo}>View Releases</Link></>}
       busy={busy}
       count={`${total.toLocaleString('en')} ${total === 1 ? 'video' : 'videos'}`}
       title={title}
     >
       {detail}
+      {days && (
+        <div className={styles.window}>
+          <span>{date === 'Added' ? 'Added to prdb' : 'Released'} · {periodLabel(days, through)}</span>
+          <button
+            className={list.button}
+            onClick={() => change({ days: null, through: null, date: null, filter: null, held: null, ready: null, search: null, platform: null })}
+            type="button"
+          >Show all videos</button>
+        </div>
+      )}
       <div className={list.controls}>
-        <SearchField apply={setSearch} label={`Search videos of ${title}`} placeholder="Search video titles…" value={search} />
+        <SearchField apply={(value) => change({ search: value })} label={`Search videos of ${title}`} placeholder="Search video titles…" value={search} />
       </div>
-      <VideoFilters filter={filter} />
+      <VideoFilters choices={browseFilters} filter={filter} order={order}>
+        {(actor || platform !== 'All') && <FansFilter platform={platform} />}
+      </VideoFilters>
       {children}
     </ListPage>
   )

@@ -98,3 +98,17 @@ public sealed class ActorCatalogueFillVideoPin(FabDbContext context) : ICatalogu
             .Where(loaded => loaded.VideoId == video.Id)
             .Max(loaded => (DateTimeOffset?)loaded.LoadedAt);
 }
+
+/// <summary>The bounded result of a Site Catalogue Fill holds the video.</summary>
+public sealed class SiteCatalogueFillVideoPin(FabDbContext context) : ICataloguePin
+{
+    public PinReason Reason => PinReason.SiteCatalogueFill;
+
+    public Expression<Func<CatalogueVideoRow, bool>> PointsAt =>
+        video => context.SiteVideoLoadVideos.Any(loaded => loaded.VideoId == video.Id);
+
+    public Expression<Func<CatalogueVideoRow, DateTimeOffset?>> PointedAtSince =>
+        video => context.SiteVideoLoadVideos
+            .Where(loaded => loaded.VideoId == video.Id)
+            .Max(loaded => (DateTimeOffset?)loaded.LoadedAt);
+}

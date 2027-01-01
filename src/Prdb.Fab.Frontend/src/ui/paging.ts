@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router'
+import { useLocation, useSearchParams } from 'react-router'
 
 /** URL input must fit the API's positive Int32 page parameter. */
 export function readPage(parameters: URLSearchParams): number {
@@ -15,6 +15,7 @@ export function readPage(parameters: URLSearchParams): number {
  */
 export function useListAddress() {
   const [parameters, setParameters] = useSearchParams()
+  const { pathname } = useLocation()
 
   return {
     parameters,
@@ -24,7 +25,10 @@ export function useListAddress() {
      * What is only opened on the page being read keeps that page.
      */
     change(changes: Record<string, string | null>, { replace = false, keepPage = false } = {}) {
-      const next = new URLSearchParams(parameters)
+      // BrowserRouter updates history before a transition finishes rendering.
+      // A second control used in that interval must keep the first change.
+      if (window.location.pathname !== pathname) return
+      const next = new URLSearchParams(window.location.search)
       for (const [name, value] of Object.entries(changes)) {
         if (value) next.set(name, value)
         else next.delete(name)

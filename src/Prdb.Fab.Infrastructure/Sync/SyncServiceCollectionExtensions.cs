@@ -32,6 +32,7 @@ public static class SyncServiceCollectionExtensions
         // clause, which is what keeps adding a source from being a rewrite.
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ICataloguePin, WantedVideoPin>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ICataloguePin, ActorCatalogueFillVideoPin>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<ICataloguePin, SiteCatalogueFillVideoPin>());
         services.TryAddScoped<CataloguePins>();
         services.AddScoped<CatalogueEviction>();
 
@@ -52,7 +53,7 @@ public static class SyncServiceCollectionExtensions
         services.AddScoped<IgnoredSites>();
         services.AddScoped<IgnoredSiteFeed>();
         services.AddScoped<ActorDetails>();
-        services.AddScoped<ActorVideoLoads>();
+        services.AddScoped<CatalogueFills>();
         services.AddScoped<PreviewPictures>();
 
         // ADR 0061's second population: who is interested, what is held, and
@@ -107,6 +108,7 @@ public static class SyncServiceCollectionExtensions
         Routine<ActorDrainRoutine>(services);
         Routine<ActorProfileRoutine>(services);
         Routine<ActorVideoLoadRoutine>(services);
+        Routine<SiteVideoLoadRoutine>(services);
         Routine<PreviewPictureRoutine>(services);
         Routine<PreviewUserPreviewRoutine>(services);
         Routine<LibraryUserPreviewRoutine>(services);

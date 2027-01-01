@@ -68,7 +68,7 @@ Save this as `compose.yaml`, or use the repository's
 ```yaml
 services:
   prdb-fab:
-    image: prdbnet/prdb-fab:0.32.0
+    image: prdbnet/prdb-fab:0.33.0
     container_name: prdb-fab
     restart: unless-stopped
     ports:
@@ -115,6 +115,11 @@ Open **What's new** or **Wanted** and choose a video. Use **Download** for the
 preferred available release, or open **Releases** to compare and choose one.
 The initial catalogue and indexer sync runs in the background; **Status** shows
 its progress. Use **Search Indexers** on a video to request a search.
+
+In **Search** and **What's new**, choose **Fans only** for OnlyFans and
+Fansly. Select a Site or Actor under a video to see their latest releases.
+Open **Active Sites** or **Active Actors** in **What's new** to find the most
+active profiles and browse the videos behind each count.
 
 **What's new** stays the start page. Open **Dashboard** from the sidebar or
 **More** on a phone to follow your Downloads and see what reached the Library.
