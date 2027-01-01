@@ -54,11 +54,23 @@ public static class UserPreviewContract
     /// An hour. What it carries is moderation catching up with a population
     /// this installation holds a fraction of a percent of, and the cost of
     /// being an hour behind it is a withdrawn picture shown for up to an hour
-    /// longer. The feed is a routine with a work set (ADR 0032), so an
-    /// installation nobody has browsed spends nothing on it at all — which is
-    /// why <see cref="IdleProfile.RequestsAnHour"/> does not move.
+    /// longer. The feed is a routine with a work set (ADR 0032); since ADR 0075
+    /// a Catalogue with a Video that has no picture is enough to fill it, and
+    /// <see cref="IdleProfile.ScheduledRequestsAnHour"/> reserves the request.
     /// </remarks>
     public static readonly TimeSpan FeedCadence = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// How long a picture off the change feed waits for a Video the Catalogue
+    /// has not read yet (ADR 0075).
+    /// </summary>
+    /// <remarks>
+    /// A day. The Catalogue normally has a new Video within the half hour, so
+    /// this only has to outlast an installation that was busy or briefly off,
+    /// and it is what keeps the pictures of Videos that never arrive from
+    /// staying.
+    /// </remarks>
+    public static readonly TimeSpan AwaitedVideo = TimeSpan.FromDays(1);
 
     /// <summary>
     /// The most user previews kept for one Video.

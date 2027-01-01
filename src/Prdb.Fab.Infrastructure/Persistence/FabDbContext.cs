@@ -310,6 +310,7 @@ public sealed class FabDbContext(DbContextOptions<FabDbContext> options) : DbCon
             // arrived, so its idle COUNT gets the index ADR 0033 names.
             video.Property(row => row.TitleSearchedBackwards).HasDefaultValue(false);
             video.HasIndex(row => row.TitleSearchedBackwards);
+            video.HasIndex(row => row.SiteReleasesDueSince).HasFilter("\"SiteReleasesDueSince\" IS NOT NULL");
 
             // What's New's order, in both directions, so that the landing page
             // takes a page of it out of an index rather than by sorting the

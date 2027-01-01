@@ -797,6 +797,9 @@ namespace Prdb.Fab.Infrastructure.Persistence.Migrations
                     b.Property<long?>("SiteId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("SiteReleasesDueSince")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("StashdbSceneId")
                         .HasColumnType("TEXT");
 
@@ -818,6 +821,9 @@ namespace Prdb.Fab.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.HasIndex("SiteId");
+
+                    b.HasIndex("SiteReleasesDueSince")
+                        .HasFilter("\"SiteReleasesDueSince\" IS NOT NULL");
 
                     b.HasIndex("TitleSearchedBackwards");
 
@@ -2553,6 +2559,9 @@ namespace Prdb.Fab.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("PrdbId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ReportedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("Rows")

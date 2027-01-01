@@ -71,6 +71,10 @@ around. Sending it is a separate act and not part of this decision.
 
 ## Interest, and why an ordinary GET never asks prdb
 
+**Amended by [ADR 0075](0075-a-card-without-a-picture-shows-one-a-prdb-user-made.md):**
+a third act creates Interest, the change feed naming a single picture of a Video
+prdb publishes no image for. That picture then stands in on the Video's card.
+
 Two acts create **Interest** in a Video's user previews, and nothing else does:
 
 - **A person opens a Preview.** The sheet is the surface that shows them.

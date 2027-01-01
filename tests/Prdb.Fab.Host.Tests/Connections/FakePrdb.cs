@@ -39,8 +39,11 @@ internal sealed class FakePrdb : HttpMessageHandler
     /// <summary>What the last request said it was.</summary>
     public string? LastUserAgent { get; private set; }
 
-    /// <summary>The complete API address the SDK built for the last request.</summary>
-    public Uri? LastUri { get; private set; }
+    /// <summary>
+    /// The complete API address the SDK built for the first request. Not the last:
+    /// a saved key sets background work going, which asks at once.
+    /// </summary>
+    public Uri? FirstUri { get; private set; }
 
     /// <summary>
     /// Every path that has been asked for, newest last. What it is for is the
@@ -76,7 +79,7 @@ internal sealed class FakePrdb : HttpMessageHandler
         Requests++;
         LastKey = request.Headers.TryGetValues("X-Api-Key", out var keys) ? keys.FirstOrDefault() : null;
         LastUserAgent = request.Headers.UserAgent.ToString();
-        LastUri = request.RequestUri;
+        FirstUri ??= request.RequestUri;
 
         lock (paths)
         {

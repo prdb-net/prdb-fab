@@ -253,8 +253,8 @@ function SiteAndDate({ site, releaseDate }: { site: string | null; releaseDate: 
  * ADR 0030: the grid asks the tool for a picture by video, never the CDN. What
  * comes back is a cached file, one fetched on sight, or an empty answer — and
  * the third is not an error to report. It is a video prdb publishes no image
- * for, one whose URL has died, or a slow CDN, and all a grid can do about any
- * of them is leave the frame empty.
+ * for, one whose URL has died, or a slow CDN. For the first two a picture a
+ * prdb user made may stand in (ADR 0075); otherwise the frame stays empty.
  */
 export function Artwork({
   videoId,
@@ -274,6 +274,7 @@ export function Artwork({
   return (
     <CachedArtwork
       path={`/api/artwork/${videoId}`}
+      standInPath={`/api/artwork/${videoId}/stand-in`}
       title={title}
       fallbackLabel={fallbackLabel}
       frameClassName={frameClassName}
@@ -285,6 +286,8 @@ export function Artwork({
 
 export function CachedArtwork(props: {
   path: string
+  /** Asked only where `path` has no picture. */
+  standInPath?: string
   title: string
   fallbackLabel?: string
   frameClassName?: string
@@ -296,6 +299,7 @@ export function CachedArtwork(props: {
 
 function ArtworkResource({
   path,
+  standInPath,
   title,
   fallbackLabel,
   frameClassName = styles.frame,
@@ -303,6 +307,7 @@ function ArtworkResource({
   absentClassName = styles.absent,
 }: {
   path: string
+  standInPath?: string
   title: string
   fallbackLabel?: string
   frameClassName?: string
@@ -319,7 +324,10 @@ function ArtworkResource({
 
     const load = async () => {
       try {
-        const answer = await fetch(path, { signal: controller.signal })
+        let answer = await fetch(path, { signal: controller.signal })
+        if (answer.status === 204 && standInPath) {
+          answer = await fetch(standInPath, { signal: controller.signal })
+        }
         if (answer.status === 204 || !answer.ok) {
           if (!controller.signal.aborted) setAbsent(true)
           return
@@ -359,7 +367,7 @@ function ArtworkResource({
       controller.abort()
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [path])
+  }, [path, standInPath])
 
   return (
     <span className={frameClassName} ref={frame}>

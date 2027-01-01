@@ -18,6 +18,10 @@ a Preview asks for one, count against the unpinned ceiling and are evicted
 before anything else in it. The choice of *the* image, and everything the grids
 and filing do with it, is untouched.
 
+**Amended by [ADR 0075](0075-a-card-without-a-picture-shows-one-a-prdb-user-made.md):**
+where a Video has no image to cache, its card may show a User Preview from that
+population's own cache. Nothing in this one changes.
+
 One image per video — the same one
 [ADR 0027](0027-the-sidecar-and-the-entry-image-are-overwritten-until-they-match-the-catalogue.md)
 picks — stored under the image's own id. What is **pinned** is fetched by a

@@ -55,6 +55,17 @@ public static class ChosenImages
                     || (other.Position == image.Position
                         && other.PrdbId.CompareTo(image.PrdbId) < 0))));
 
+    /// <summary>
+    /// The chosen images a card can actually show: a Video with none here has no
+    /// picture of prdb's own, or one whose URL was found dead.
+    /// </summary>
+    /// <remarks>
+    /// Meant to be asked per Video, with <c>Any</c>, so that the index on the
+    /// Video answers it. Listing the Videos that have one would read the table.
+    /// </remarks>
+    public static IQueryable<CatalogueImageRow> Alive(FabDbContext context) =>
+        In(context, context.CatalogueImages).Where(image => !image.FoundDead);
+
     /// <summary>The video's chosen image, or null where it publishes none.</summary>
     public static Task<CatalogueImageRow?> OfAsync(
         FabDbContext context,

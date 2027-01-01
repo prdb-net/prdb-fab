@@ -112,4 +112,17 @@ public sealed class CatalogueVideoRow
     /// one layer up.
     /// </summary>
     public bool TitleSearchedBackwards { get; set; }
+
+    /// <summary>
+    /// Since when the Releases known only by this Video's Site have to be
+    /// reconsidered because of it, or null where nothing is owed (ADR 0074).
+    /// </summary>
+    /// <remarks>
+    /// Set only between a Video arriving or changing and the next backwards
+    /// pass, so a row that predates the column owes nothing. A time rather than
+    /// a flag because SQLite answers <em>is not null</em> from a partial index
+    /// and reads the whole table for a bare boolean, and this is asked twice a
+    /// minute.
+    /// </remarks>
+    public DateTimeOffset? SiteReleasesDueSince { get; set; }
 }

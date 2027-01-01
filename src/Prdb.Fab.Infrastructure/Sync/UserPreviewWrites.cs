@@ -93,7 +93,11 @@ public sealed class UserPreviewWrites(FabDbContext context, TimeProvider time)
     /// of it. A row naming a Video no interest exists for is dropped without a
     /// row and without a byte — the same thing <see cref="VideoImageFeed"/>
     /// does with an image it cannot place, and for the same reason: ADR 0013
-    /// refuses a table that is a multiple of the one it describes.
+    /// refuses a table that is a multiple of the one it describes. The one
+    /// exception is a single picture a card may be waiting for (ADR 0075): of a
+    /// Video with no picture of prdb's own, or of one the Catalogue has not read
+    /// yet. It is kept without being shown, for <see cref="UserPreviews"/> to
+    /// ask about.
     /// </remarks>
     public async Task<int> ChangesAsync(
         IReadOnlyList<VideoUserImageChangeItemDto> items,
@@ -123,20 +127,32 @@ public sealed class UserPreviewWrites(FabDbContext context, TimeProvider time)
             .Select(row => row.VideoPrdbId)
             .ToHashSetAsync(cancellationToken);
 
+        // Every Video of this page with a picture, so what is not in it is a
+        // card without one or a Video not read yet.
+        var pictures = ChosenImages.Alive(context);
+        var pictured = await context.CatalogueVideos
+            .Where(video => videos.Contains(video.PrdbId)
+                && pictures.Any(image => image.VideoId == video.Id))
+            .Select(video => video.PrdbId)
+            .ToHashSetAsync(cancellationToken);
         var applied = 0;
 
         foreach (var item in rows)
         {
             var dto = item.VideoUserImage!;
             var known = held.ContainsKey(dto.Id!.Value);
-            var interesting = dto.VideoId is { } video && wanted.Contains(video);
+            var deleted = string.Equals(item.EventType, "deleted", StringComparison.OrdinalIgnoreCase);
+            var interesting = dto.VideoId is { } video
+                && (wanted.Contains(video)
+                    || UserPreviewAsset.IsSingle(dto.PreviewImageType) && !pictured.Contains(video)
+                        && !deleted && dto.IsDeleted != true && !string.IsNullOrWhiteSpace(dto.Url));
 
             if (!known && !interesting)
             {
                 continue;
             }
 
-            if (Write(dto, held, delivered: false, deletedEvent: string.Equals(item.EventType, "deleted", StringComparison.OrdinalIgnoreCase)))
+            if (Write(dto, held, delivered: false, deletedEvent: deleted))
             {
                 applied++;
             }
@@ -256,6 +272,14 @@ public sealed class UserPreviewWrites(FabDbContext context, TimeProvider time)
         row.ModerationStatus = dto.ModerationStatus;
         row.ModerationVisibility = dto.ModerationVisibility;
         row.Deleted = withdrawn;
+
+        // A replayed page says nothing new, and a row that counted as reported
+        // again would have its Video read again every time the overlap ran.
+        if (!delivered && (row.ReportedAt is null || stamp > row.UpdatedAtUtc))
+        {
+            row.ReportedAt = time.GetUtcNow();
+        }
+
         row.UpdatedAtUtc = stamp;
 
         if (delivered && !row.Deleted)

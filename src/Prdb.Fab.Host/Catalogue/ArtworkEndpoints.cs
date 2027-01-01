@@ -91,6 +91,30 @@ public static class ArtworkEndpoints
         })
         .WithTags("Artwork");
 
+        // What a card shows where the route above has nothing: a picture a prdb
+        // user made of this Video (ADR 0075). An address of its own, because a
+        // browser may keep that route's absence for a week and its picture for
+        // a year, and a moderated picture may be kept for minutes. Once prdb has
+        // a picture of its own, this answers with that one: a browser still
+        // holding the absence would otherwise show nothing at all.
+        routes.MapGet("/api/artwork/{videoId:long}/stand-in", async (
+            long videoId,
+            UserPreviews previews,
+            PreviewAssetCache cache,
+            ArtworkCache artwork,
+            HttpContext http,
+            CancellationToken cancellationToken) =>
+        {
+            var served = await previews.StandInAsync(videoId, cancellationToken) is { } row
+                ? (await cache.ServeAsync(row.PrdbId, PreviewAssetCache.VersionOf(row), vtt: false, cancellationToken)).Served
+                : (await artwork.ServeAsync(videoId, cancellationToken)).Served;
+
+            http.Response.Headers.CacheControl = Kept;
+
+            return served is null ? Results.NoContent() : Results.Stream(served.Bytes, served.MediaType);
+        })
+        .WithTags("Artwork");
+
         // One named picture, for a Preview's gallery (ADR 0060). Addressed by
         // the image rather than by the Video, because a gallery was told which
         // pictures there are and a position moves when prdb publishes another.
