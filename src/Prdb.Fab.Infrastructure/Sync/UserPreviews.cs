@@ -304,15 +304,15 @@ public sealed class UserPreviews(FabDbContext context, TimeProvider time)
         // Everything left over: previews of a Video nothing is interested in
         // any more, and previews the feed brought for a Video whose interest
         // went while the page was in flight. The bytes are found by the sweep,
-        // which reads the disk rather than the table. A picture of a Video the
-        // Catalogue has not read yet is given a day for the Video to arrive.
+        // which reads the disk rather than the table. What the feed brought
+        // within the day stays: its Video may not be here yet, or may have come
+        // after this pass looked for it.
         var awaitedSince = time.GetUtcNow() - UserPreviewContract.AwaitedVideo;
         var orphans = await context.UserPreviews
             .Where(row => row.VideoPrdbId == null
                 || !context.UserPreviewInterests.Any(interest =>
                     interest.VideoPrdbId == row.VideoPrdbId)
-                && !(!row.Deleted && row.ReportedAt >= awaitedSince
-                    && !context.CatalogueVideos.Any(video => video.PrdbId == row.VideoPrdbId)))
+                && (row.Deleted || row.ReportedAt == null || row.ReportedAt < awaitedSince))
             .OrderBy(row => row.Id)
             .Take(ABatch)
             .Select(row => row.Id)

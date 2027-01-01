@@ -575,6 +575,30 @@ public sealed class UserPreviewSyncTests
     }
 
     /// <summary>
+    /// A Video prdb has deleted stays deleted, so asking for it every hour
+    /// would spend a request an hour for good.
+    /// </summary>
+    [Fact]
+    public async Task A_video_prdb_no_longer_has_is_asked_about_once()
+    {
+        var prdb = new FakePrdbApi()
+            .Answers(Changes, EmptyPage(Noon))
+            .Answers(ByVideo(Video), $"[{Single()}]")
+            .Refuses(ByVideo(Video), HttpStatusCode.NotFound, "Gone");
+        await using var database = await CreateAsync(prdb);
+        await CatalogueAsync(database, Video);
+        await AskAsync(database, UserPreviewDemand.Card);
+        await RunAsync<LibraryUserPreviewRoutine>(database, Video);
+        Assert.True(await ShownAsync(database));
+
+        await AskAsync(database, UserPreviewDemand.Card);
+        await RunAsync<LibraryUserPreviewRoutine>(database, Video);
+
+        Assert.False(await ShownAsync(database));
+        Assert.Equal(0, await ScheduledAsync(database));
+    }
+
+    /// <summary>
     /// prdb may link a picture to another Video, whose card has never had one.
     /// </summary>
     [Fact]

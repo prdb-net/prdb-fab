@@ -1,10 +1,14 @@
+using System.Net;
+
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Kiota.Abstractions;
 
 using Prdb.Fab.Core.Catalogue;
 using Prdb.Fab.Core.Scheduling;
 using Prdb.Fab.Core.Sync;
 using Prdb.Fab.Infrastructure.Connections;
 using Prdb.Fab.Infrastructure.Persistence;
+using Prdb.Sdk.Generated.Models;
 
 namespace Prdb.Fab.Infrastructure.Sync;
 
@@ -104,11 +108,21 @@ public abstract class UserPreviewReadRoutine(
         }
 
         var askedAt = time.GetUtcNow();
-        var answer = await prdb.AskAsync(
-            apiKey,
-            Work,
-            (client, token) => client.Videos[videoPrdbId].UserImages.GetAsync(cancellationToken: token),
-            cancellationToken);
+        List<VideoUserImageDto>? answer;
+        try
+        {
+            answer = await prdb.AskAsync(
+                apiKey,
+                Work,
+                (client, token) => client.Videos[videoPrdbId].UserImages.GetAsync(cancellationToken: token),
+                cancellationToken);
+        }
+        catch (ApiException gone) when (gone.ResponseStatusCode == (int)HttpStatusCode.NotFound)
+        {
+            // prdb no longer has the Video, and it will not have it in an hour
+            // either. That is an answer: nothing of it is public.
+            answer = null;
+        }
 
         var applied = await writes.SnapshotAsync(videoPrdbId, answer ?? [], cancellationToken);
 
