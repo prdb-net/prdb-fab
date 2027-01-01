@@ -46,6 +46,26 @@ public sealed class ArtworkRouteTests
     }
 
     /// <summary>
+    /// A browser still holding last week's absence asks the stand-in's address
+    /// for a Video prdb has published an image for since, and gets that image
+    /// (ADR 0075).
+    /// </summary>
+    [Fact]
+    public async Task A_stand_in_asked_for_a_video_with_its_own_image_is_that_image()
+    {
+        await using var application = new FabApplication()
+            .Answering(FabTransports.Artwork, new OneImage());
+        using var client = await application.SignedInClientAsync();
+        var videoId = await SeedAsync(application, Url);
+
+        using var answer = await client.GetAsync(
+            $"/api/artwork/{videoId}/stand-in", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.Equal(300, MaxAge(answer));
+    }
+
+    /// <summary>
     /// prdb publishing no image for a Video is the Catalogue's answer rather
     /// than this minute's, and it is the answer for thousands of Videos at a
     /// time — so the tile stops reaching the server for a week.

@@ -19,6 +19,21 @@ before changing the tag — the backup file is deliberately not the whole of it.
 
 ## [Unreleased]
 
+## [0.32.0] - 2027-01-01
+
+### Added
+
+- A card whose Video has no picture at prdb now shows a still that a prdb
+  user submitted, if there is one. New stills are found automatically, as are
+  those of the last seven days if you have used Previews or filed a Video
+  before. For any other, open the Video's Preview once.
+
+### Fixed
+
+- A Release that reached an Indexer before prdb had its Video is now matched
+  soon after the Video appears. Until now this could take a day, unless the
+  Video was already on your Wanted list.
+
 ## [0.31.1] - 2026-12-31
 
 ### Changed

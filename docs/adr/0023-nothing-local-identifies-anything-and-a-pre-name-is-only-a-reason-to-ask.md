@@ -300,6 +300,13 @@ question gets asked properly, once there is a file.
   `PreDbSummaryDto`, plus a `GET /predb/{id}` so pre-names have a repair path at
   all.
 
+## Amended by ADR 0074
+
+[ADR 0074](0074-a-video-arriving-at-a-site-has-that-sites-releases-asked-about-again.md)
+adds a second new fact to *seven states* above. A Video arriving at a Site sends
+that Site's `SiteOnly` rows back to `Awaiting`, whether or not the Video is
+pinned, and without comparing names. It is still only a reason to ask.
+
 ## Amended by ADR 0062
 
 [ADR 0062](0062-a-preview-hash-binding-is-evidence-and-prdbs-answer-is-still-the-authority.md)

@@ -74,7 +74,8 @@ carrying that file's osHash. Either a single still or a Sprite Sheet with a
 paired WebVTT. It may or may not be linked to a video, it is moderated, and it
 can be withdrawn and restored — none of which is true of the images prdb
 publishes itself, which is why it is a second population rather than more of
-the same one.
+the same one. A single still also stands in on the card of a video prdb
+publishes no image for.
 _Avoid_: User image, Submission, Contribution, Screenshot
 
 **Sprite Sheet**:
@@ -252,7 +253,8 @@ The local pass that decides which cached releases are worth asking prdb about,
 by comparing their names against the pre-names and titles the catalogue holds.
 It runs in both directions — over releases nothing has looked at yet, and
 backwards over the cache whenever a new pre-name or title arrives to reach the
-rows written before it existed. It never identifies anything: a hit is a reason,
+rows written before it existed. A video arriving at a site is a new fact as
+well, for the releases that are a Site-Only Match there. It never identifies anything: a hit is a reason,
 not an answer.
 _Avoid_: Matching, Pre-match, Filtering, Triage
 

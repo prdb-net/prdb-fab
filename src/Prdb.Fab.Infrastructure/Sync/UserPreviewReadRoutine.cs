@@ -1,10 +1,14 @@
+using System.Net;
+
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Kiota.Abstractions;
 
 using Prdb.Fab.Core.Catalogue;
 using Prdb.Fab.Core.Scheduling;
 using Prdb.Fab.Core.Sync;
 using Prdb.Fab.Infrastructure.Connections;
 using Prdb.Fab.Infrastructure.Persistence;
+using Prdb.Sdk.Generated.Models;
 
 namespace Prdb.Fab.Infrastructure.Sync;
 
@@ -36,7 +40,8 @@ public abstract class UserPreviewReadRoutine(
     UserPreviewWrites writes,
     UserPreviewFeed feed,
     FeedCursors cursors,
-    IRoutineStore routines) : IRoutine, ITargetedRoutine, IOneShot
+    IRoutineStore routines,
+    TimeProvider time) : IRoutine, ITargetedRoutine, IOneShot
 {
     /// <summary>
     /// Both routine names, for the queries that ask whether a read of some kind
@@ -102,18 +107,29 @@ public abstract class UserPreviewReadRoutine(
             await StartTheFeedAsync(apiKey, cancellationToken);
         }
 
-        var answer = await prdb.AskAsync(
-            apiKey,
-            Work,
-            (client, token) => client.Videos[videoPrdbId].UserImages.GetAsync(cancellationToken: token),
-            cancellationToken);
+        var askedAt = time.GetUtcNow();
+        List<VideoUserImageDto>? answer;
+        try
+        {
+            answer = await prdb.AskAsync(
+                apiKey,
+                Work,
+                (client, token) => client.Videos[videoPrdbId].UserImages.GetAsync(cancellationToken: token),
+                cancellationToken);
+        }
+        catch (ApiException gone) when (gone.ResponseStatusCode == (int)HttpStatusCode.NotFound)
+        {
+            // prdb no longer has the Video, and it will not have it in an hour
+            // either. That is an answer: nothing of it is public.
+            answer = null;
+        }
 
         var applied = await writes.SnapshotAsync(videoPrdbId, answer ?? [], cancellationToken);
 
         // Whatever came back, prdb has now answered for this Video — which is
         // what stops the next Preview of it from asking again, including when
         // the answer was none.
-        await previews.ReadAsync(videoPrdbId, cancellationToken);
+        await previews.ReadAsync(videoPrdbId, askedAt, cancellationToken);
         await routines.RetireAsync(Name, target, cancellationToken);
 
         return RunResult.Discovered(applied, applied, TimeSpan.Zero);
@@ -157,8 +173,9 @@ public sealed class PreviewUserPreviewRoutine(
     UserPreviewWrites writes,
     UserPreviewFeed feed,
     FeedCursors cursors,
-    IRoutineStore routines)
-    : UserPreviewReadRoutine(context, prdb, previews, writes, feed, cursors, routines), ISpendsPrdbBudget
+    IRoutineStore routines,
+    TimeProvider time)
+    : UserPreviewReadRoutine(context, prdb, previews, writes, feed, cursors, routines, time), ISpendsPrdbBudget
 {
     public const string RoutineName = "prdb.user-previews.preview";
 
@@ -197,8 +214,9 @@ public sealed class LibraryUserPreviewRoutine(
     UserPreviewWrites writes,
     UserPreviewFeed feed,
     FeedCursors cursors,
-    IRoutineStore routines)
-    : UserPreviewReadRoutine(context, prdb, previews, writes, feed, cursors, routines), ISpendsPrdbBudget
+    IRoutineStore routines,
+    TimeProvider time)
+    : UserPreviewReadRoutine(context, prdb, previews, writes, feed, cursors, routines, time), ISpendsPrdbBudget
 {
     public const string RoutineName = "prdb.user-previews.library";
 

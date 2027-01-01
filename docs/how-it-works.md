@@ -12,6 +12,12 @@ picture per video. **What's new**, **Search**, **Sites**, **Actors** and
 **Wanted** show that catalogue. Wanted and Favourite actions are written to
 prdb through the same governed connection used by the background sync.
 
+If prdb publishes no picture of a video, its card shows a still a prdb user
+submitted, if there is one. A new still can take an hour or two to appear
+after prdb has approved it. Stills from before you installed fab appear once
+you have opened the video's Preview. If prdb withdraws the still, the card
+loses it too. fab never copies it into your Library.
+
 Scroll near the end of a grid to load more cards. **Load more** also works
 with the keyboard. If the next read fails, the cards you have stay in place
 and **Try again** repeats that read. A shared link opens at the saved section
@@ -109,7 +115,9 @@ Video changes, avoiding repeated daily discovery while coverage is current.
 Older servers keep governed summary/detail repair. Retained Identification
 answers use optional server freshness proofs, with conservative fallback on
 expiry or missing support. Validation still costs ordinary quota; six-hour
-default proofs cannot avoid a 23-hour daily re-identification. Routine
+default proofs cannot avoid a 23-hour daily re-identification. A new or
+corrected Video does not wait for that: the recent Releases prdb could only
+place at its Site are asked about again as soon as the Catalogue has it. Routine
 revalidation covers the 30-day Indexer
 working set and wanted older matches. Status shows actual 14/30/90 proofs,
 remaining distinct inputs, request/byte costs and the reason work waits. It

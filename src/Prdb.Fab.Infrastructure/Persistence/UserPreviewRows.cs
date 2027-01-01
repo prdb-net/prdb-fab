@@ -121,6 +121,19 @@ public sealed class UserPreviewRow
     public DateTimeOffset CreatedAtUtc { get; set; }
 
     /// <summary>
+    /// When the change feed last brought something new about this row, by this
+    /// machine's clock, or null where only a Video's own list ever has.
+    /// </summary>
+    /// <remarks>
+    /// Beside <see cref="UpdatedAtUtc"/> because the two questions asked of it
+    /// are about this installation and not about prdb: whether the Video has
+    /// been read since (ADR 0075), and how long the row has been waiting here
+    /// for its Video. prdb's stamp answers neither after a weekend switched
+    /// off, or under a clock a few minutes out.
+    /// </remarks>
+    public DateTimeOffset? ReportedAt { get; set; }
+
+    /// <summary>
     /// Which version of this preview's pair is in the asset cache, or null
     /// where none is.
     /// </summary>

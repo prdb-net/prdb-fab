@@ -285,7 +285,8 @@ public sealed class StatusService(
             () => context.Releases.CountAsync(row => row.IdentificationState == IdentificationState.Unexamined, cancellationToken));
         await SetAsync(DiscoveryRoutineNames.BackwardsSearch, async () =>
             await context.CatalogueVideos.CountAsync(row => !row.TitleSearchedBackwards, cancellationToken)
-            + await context.CatalogueVideoPreNames.CountAsync(row => !row.SearchedBackwards, cancellationToken));
+            + await context.CatalogueVideoPreNames.CountAsync(row => !row.SearchedBackwards, cancellationToken)
+            + await context.CatalogueVideos.CountAsync(row => row.SiteReleasesDueSince != null, cancellationToken));
         await SetAsync(DiscoveryRoutineNames.Identification,
             () =>
             {

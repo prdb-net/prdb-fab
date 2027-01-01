@@ -510,6 +510,295 @@ public sealed class UserPreviewSyncTests
         Assert.False(await ShownAsync(database));
     }
 
+    /// <summary>
+    /// ADR 0075: a picture the feed names for a Video that has none is asked
+    /// for, without anybody opening anything, and only the read's own answer
+    /// shows it.
+    /// </summary>
+    [Fact]
+    public async Task A_picture_of_a_video_without_one_is_found_by_the_feed()
+    {
+        var prdb = new FakePrdbApi()
+            .Answers(Changes, EmptyPage(Noon))
+            .Answers(Changes, ChangePage(Single(), Noon.AddHours(1)))
+            .Answers(Changes, ChangePage(Single(), Noon.AddHours(1)))
+            .Answers(ByVideo(Video), $"[{Single()}]");
+        await using var database = await CreateAsync(prdb);
+        var videoId = await CatalogueAsync(database, Video);
+
+        await RunAsync<UserPreviewFeedRoutine>(database);
+        Assert.Equal(0, await ScheduledAsync(database));
+
+        await RunAsync<UserPreviewFeedRoutine>(database);
+        Assert.Equal(1, await ScheduledAsync(database));
+        Assert.Null(await StandInAsync(database, videoId));
+
+        await RunAsync<LibraryUserPreviewRoutine>(database, Video);
+        Assert.Equal(Preview, await StandInAsync(database, videoId));
+
+        // The feed's overlap brings the same row again, and it is not news.
+        database.Time.Advance(TimeSpan.FromHours(1));
+        await RunAsync<UserPreviewFeedRoutine>(database);
+        Assert.Equal(0, await ScheduledAsync(database));
+        Assert.Single(prdb.AskedFor(ByVideo(Video)));
+    }
+
+    /// <summary>
+    /// The expiry that follows drops what nothing is interested in, and the
+    /// feed has already moved on, so a picture passed over here would be lost.
+    /// </summary>
+    [Fact]
+    public async Task Every_picture_a_full_page_brought_is_asked_about()
+    {
+        const int Many = 250;
+        var prdb = new FakePrdbApi().Answers(Changes, EmptyPage(Noon));
+        await using var database = await CreateAsync(prdb);
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        for (var index = 0; index < Many; index++)
+        {
+            var video = new CatalogueVideoRow { PrdbId = Guid.NewGuid(), Title = "A scene" };
+            context.CatalogueVideos.Add(video);
+            context.UserPreviews.Add(new UserPreviewRow
+            {
+                PrdbId = Guid.NewGuid(), VideoPrdbId = video.PrdbId, OsHash = Hash, Kind = "Single",
+                Url = "https://cdn.invalid/one.jpg", ReportedAt = database.Time.GetUtcNow(),
+            });
+        }
+
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await RunAsync<UserPreviewFeedRoutine>(database);
+
+        Assert.Equal(Many, await context.UserPreviews.CountAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(Many, await context.Routines.CountAsync(
+            row => row.Name == LibraryUserPreviewRoutine.RoutineName, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
+    /// A Video prdb has deleted stays deleted, so asking for it every hour
+    /// would spend a request an hour for good.
+    /// </summary>
+    [Fact]
+    public async Task A_video_prdb_no_longer_has_is_asked_about_once()
+    {
+        var prdb = new FakePrdbApi()
+            .Answers(Changes, EmptyPage(Noon))
+            .Answers(ByVideo(Video), $"[{Single()}]")
+            .Refuses(ByVideo(Video), HttpStatusCode.NotFound, "Gone");
+        await using var database = await CreateAsync(prdb);
+        await CatalogueAsync(database, Video);
+        await AskAsync(database, UserPreviewDemand.Card);
+        await RunAsync<LibraryUserPreviewRoutine>(database, Video);
+        Assert.True(await ShownAsync(database));
+
+        await AskAsync(database, UserPreviewDemand.Card);
+        await RunAsync<LibraryUserPreviewRoutine>(database, Video);
+
+        Assert.False(await ShownAsync(database));
+        Assert.Equal(0, await ScheduledAsync(database));
+    }
+
+    /// <summary>
+    /// prdb may link a picture to another Video, whose card has never had one.
+    /// </summary>
+    [Fact]
+    public async Task A_shown_picture_that_moves_to_another_video_is_asked_about_there()
+    {
+        var prdb = new FakePrdbApi()
+            .Answers(Changes, EmptyPage(Noon))
+            .Answers(ByVideo(Other), $"[{Single().Replace(Video.ToString("D"), Other.ToString("D"), StringComparison.Ordinal)}]")
+            .Answers(Changes, ChangePage(Single(at: Noon.AddHours(1)), Noon.AddHours(1)));
+        await using var database = await CreateAsync(prdb);
+        await CatalogueAsync(database, Other);
+        await CatalogueAsync(database, Video);
+        await AskAsync(database, UserPreviewDemand.Preview, Other);
+        await RunAsync<PreviewUserPreviewRoutine>(database, Other);
+
+        await RunAsync<UserPreviewFeedRoutine>(database);
+
+        Assert.Equal(1, await ScheduledAsync(database));
+    }
+
+    /// <summary>
+    /// A picture is often made before this Catalogue has read its Video. The
+    /// wait is counted from its arrival here, because an installation that was
+    /// off for a weekend hears of both late.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(30, 0)]
+    public async Task A_picture_waits_a_day_for_its_video(int hoursLater, int asked)
+    {
+        var prdb = new FakePrdbApi()
+            .Answers(Changes, EmptyPage(Noon))
+            .Answers(ByVideo(Other), "[]")
+            .Answers(Changes, EmptyPage(Noon));
+        await using var database = await CreateAsync(prdb);
+        var now = database.Time.GetUtcNow();
+        prdb.Answers(Changes, ChangePage(Single(at: now.AddDays(-2)), now)).Answers(Changes, EmptyPage(now));
+
+        // Something else is being followed, which is what turns the feed.
+        await CatalogueAsync(database, Other);
+        await RunAsync<UserPreviewFeedRoutine>(database);
+        await RunAsync<UserPreviewFeedRoutine>(database);
+        await RunAsync<UserPreviewFeedRoutine>(database);
+        Assert.Equal(0, await ScheduledAsync(database));
+
+        database.Time.Advance(TimeSpan.FromHours(hoursLater));
+        await RunAsync<UserPreviewFeedRoutine>(database);
+        await CatalogueAsync(database, Video);
+        await RunAsync<UserPreviewFeedRoutine>(database);
+
+        Assert.Equal(asked, await ScheduledAsync(database));
+    }
+
+    [Theory]
+    [InlineData("picture")]
+    [InlineData("ignored site")]
+    [InlineData("sprite sheet")]
+    [InlineData("deleted")]
+    public async Task A_card_that_is_not_missing_one_costs_no_read(string why)
+    {
+        var row = why == "sprite sheet" ? Sprite() : Single();
+        var prdb = new FakePrdbApi()
+            .Answers(Changes, EmptyPage(Noon))
+            .Answers(Changes, ChangePage(row, Noon.AddHours(1), why == "deleted" ? "deleted" : "updated"));
+        await using var database = await CreateAsync(prdb);
+        await CatalogueAsync(database, Other);
+        await CatalogueAsync(database, Video, picture: why == "picture", ignored: why == "ignored site");
+
+        await RunAsync<UserPreviewFeedRoutine>(database);
+        await RunAsync<UserPreviewFeedRoutine>(database);
+
+        Assert.Equal(0, await ScheduledAsync(database));
+    }
+
+    /// <summary>
+    /// Opening a Preview before anybody made a picture leaves an answer that
+    /// stands for a week, and the feed saying otherwise ends it.
+    /// </summary>
+    [Fact]
+    public async Task The_feed_ends_an_empty_answer_that_is_still_fresh()
+    {
+        var prdb = new FakePrdbApi().Answers(Changes, EmptyPage(Noon)).Answers(ByVideo(Video), "[]");
+        await using var database = await CreateAsync(prdb);
+        await CatalogueAsync(database, Video);
+        await AskAsync(database, UserPreviewDemand.Preview);
+        await RunAsync<PreviewUserPreviewRoutine>(database, Video);
+
+        database.Time.Advance(TimeSpan.FromHours(1));
+        var now = database.Time.GetUtcNow();
+        prdb.Answers(Changes, ChangePage(Single(at: now), now));
+        await RunAsync<UserPreviewFeedRoutine>(database);
+
+        Assert.Equal(1, await ScheduledAsync(database));
+    }
+
+    /// <summary>
+    /// What a card may show: the first single picture, only while prdb publishes
+    /// none of its own that still resolves, and only while it is not withdrawn.
+    /// </summary>
+    [Fact]
+    public async Task A_stand_in_gives_way_to_prdbs_own_picture_and_to_a_withdrawal()
+    {
+        var sheet = Guid.Parse("bbbb0000-0000-4000-8000-000000000002");
+        var prdb = new FakePrdbApi()
+            .Answers(Changes, EmptyPage(Noon))
+            .Answers(ByVideo(Video), $"[{Sprite(id: sheet)},{Single()}]")
+            .Answers(Changes, ChangePage(Single(status: "Denied", at: Noon.AddHours(1)), Noon.AddHours(1)));
+        await using var database = await CreateAsync(prdb);
+        var videoId = await CatalogueAsync(database, Video);
+        await AskAsync(database, UserPreviewDemand.Preview);
+        await RunAsync<PreviewUserPreviewRoutine>(database, Video);
+        Assert.Equal(Preview, await StandInAsync(database, videoId));
+
+        await using (var scope = database.Scope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            context.CatalogueImages.Add(new CatalogueImageRow
+            {
+                PrdbId = Guid.NewGuid(), VideoId = videoId, Url = "https://cdn.invalid/own.jpg",
+            });
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+            Assert.Null(await StandInAsync(database, videoId));
+
+            await context.CatalogueImages.ExecuteUpdateAsync(
+                row => row.SetProperty(image => image.FoundDead, true), TestContext.Current.CancellationToken);
+            Assert.Equal(Preview, await StandInAsync(database, videoId));
+        }
+
+        await RunAsync<UserPreviewFeedRoutine>(database);
+        Assert.Null(await StandInAsync(database, videoId));
+    }
+
+    /// <summary>A picture somebody still looks at on a card outlives the interest's ninety days.</summary>
+    [Fact]
+    public async Task A_picture_still_being_served_does_not_expire()
+    {
+        var prdb = new FakePrdbApi().Answers(Changes, EmptyPage(Noon)).Answers(ByVideo(Video), $"[{Single()}]");
+        await using var database = await CreateAsync(prdb);
+        var videoId = await CatalogueAsync(database, Video);
+        await AskAsync(database, UserPreviewDemand.Preview);
+        await RunAsync<PreviewUserPreviewRoutine>(database, Video);
+
+        database.Time.Advance(UserPreviewContract.InterestExpiry + TimeSpan.FromDays(1));
+        await using (var scope = database.Scope())
+        {
+            var seen = database.Time.GetUtcNow().AddDays(-2);
+            await scope.ServiceProvider.GetRequiredService<FabDbContext>().UserPreviews.ExecuteUpdateAsync(
+                row => row.SetProperty(preview => preview.LastServedAt, seen), TestContext.Current.CancellationToken);
+        }
+
+        await RunAsync<UserPreviewFeedRoutine>(database);
+        Assert.Equal(Preview, await StandInAsync(database, videoId));
+    }
+
+    private static string Single(string status = "Approved", DateTimeOffset? at = null) =>
+        Sprite(status: status, at: at).Replace("\"SpriteSheet\"", "\"Single\"", StringComparison.Ordinal);
+
+    private static async Task<long> CatalogueAsync(
+        TestDatabase database, Guid prdbId, bool picture = false, bool ignored = false)
+    {
+        await using var scope = database.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+        var video = new CatalogueVideoRow { PrdbId = prdbId, Title = "A scene" };
+        context.CatalogueVideos.Add(video);
+        if (ignored)
+        {
+            video.Site = new CatalogueSiteRow { PrdbId = Guid.NewGuid(), Title = "A Site" };
+            context.IgnoredSites.Add(new IgnoredSiteRow { SitePrdbId = video.Site.PrdbId, Ignored = true });
+        }
+
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        if (picture)
+        {
+            context.CatalogueImages.Add(new CatalogueImageRow
+            {
+                PrdbId = Guid.NewGuid(), VideoId = video.Id, Url = "https://cdn.invalid/own.jpg",
+            });
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        return video.Id;
+    }
+
+    private static async Task<int> ScheduledAsync(TestDatabase database)
+    {
+        await using var scope = database.Scope();
+
+        return await scope.ServiceProvider.GetRequiredService<FabDbContext>().Routines.CountAsync(
+            row => UserPreviewReadRoutine.Names.Contains(row.Name) && row.Target == Video.ToString("D"),
+            TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<Guid?> StandInAsync(TestDatabase database, long videoId)
+    {
+        await using var scope = database.Scope();
+
+        return (await scope.ServiceProvider.GetRequiredService<UserPreviews>()
+            .StandInAsync(videoId, TestContext.Current.CancellationToken))?.PrdbId;
+    }
+
     private static async Task<bool> ShownAsync(TestDatabase database)
     {
         await using var scope = database.Scope();

@@ -71,7 +71,7 @@ public sealed class PrdbConnectionRouteTests
         var client = await application.SignedInClientAsync();
 
         Assert.Equal("Saved", (await SubmitAsync(client, AKey)).Outcome);
-        Assert.Equal(new Uri("http://127.0.0.1:5080/user-identity"), prdb.LastUri);
+        Assert.Equal(new Uri("http://127.0.0.1:5080/user-identity"), prdb.FirstUri);
     }
 
     [Fact]

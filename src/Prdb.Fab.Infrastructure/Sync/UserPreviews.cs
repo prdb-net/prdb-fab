@@ -11,10 +11,11 @@ namespace Prdb.Fab.Infrastructure.Sync;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Two acts create Interest and nothing else does: a person opening a Preview,
-/// and a Video File being filed. Both take the same door — an explicit act, a
-/// durable routine row, and a caller that does not wait — which is ADR 0060's
-/// shape applied to a second population.
+/// Three things create Interest and nothing else does: a person opening a
+/// Preview, a Video File being filed, and the change feed naming a picture of a
+/// Video prdb publishes none for (ADR 0075). All take the same door — a durable
+/// routine row, and a caller that does not wait — which is ADR 0060's shape
+/// applied to a second population.
 /// </para>
 /// <para>
 /// <strong>An ordinary GET never arrives here.</strong> Reading a Preview reads
@@ -60,7 +61,10 @@ public sealed class UserPreviews(FabDbContext context, TimeProvider time)
         // it are ADR 0062's evidence for as long as it is there.
         interest.ForTheLibrary |= demand == UserPreviewDemand.Library;
 
-        var fresh = interest.LastReadAt is { } last && now - last < UserPreviewContract.Freshness;
+        // The feed has just said the list changed, so the last answer does not
+        // stand however young it is.
+        var fresh = demand != UserPreviewDemand.Card
+            && interest.LastReadAt is { } last && now - last < UserPreviewContract.Freshness;
 
         if (fresh)
         {
@@ -139,12 +143,95 @@ public sealed class UserPreviews(FabDbContext context, TimeProvider time)
             .ThenBy(row => row.PrdbId)
             .ToListAsync(cancellationToken);
 
+    /// <summary>
+    /// Asks for the user previews of every Video that has no picture of prdb's
+    /// own and that the change feed has named one for (ADR 0075).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A query over what the feed left behind rather than a step in applying
+    /// its page, because the two can arrive in either order: a picture is often
+    /// submitted minutes after its Video is created, and the feed may bring it
+    /// before the Catalogue has the Video.
+    /// </para>
+    /// <para>
+    /// A row off the feed is never shown on the feed's word (ADR 0061), so this
+    /// only schedules the one read that may show it. The row is asked about
+    /// once per change: afterwards the Video has been read since. A row nobody
+    /// is interested in is only new for <see cref="UserPreviewContract.AwaitedVideo"/>,
+    /// so what an expired interest leaves behind does not start another.
+    /// </para>
+    /// </remarks>
+    public async Task<int> DiscoverAsync(CancellationToken cancellationToken)
+    {
+        var pictures = ChosenImages.Alive(context);
+        var ignored = IgnoredSites.LocalIds(context);
+        var awaitedSince = time.GetUtcNow() - UserPreviewContract.AwaitedVideo;
+
+        var named = await context.UserPreviews
+            .Where(row => !row.Deleted && row.ReportedAt != null
+                && row.Kind.ToLower() == UserPreviewAsset.Single.ToLower()
+                && context.CatalogueVideos.Any(video =>
+                    video.PrdbId == row.VideoPrdbId
+                    && video.Available
+                    && !pictures.Any(image => image.VideoId == video.Id)
+                    && (video.SiteId == null || !ignored.Contains(video.SiteId.Value)))
+                && (context.UserPreviewInterests.Any(interest => interest.VideoPrdbId == row.VideoPrdbId)
+                    ? !row.Shown && !context.UserPreviewInterests.Any(interest =>
+                        interest.VideoPrdbId == row.VideoPrdbId && interest.LastReadAt >= row.ReportedAt)
+                    : row.ReportedAt >= awaitedSince))
+            .Select(row => row.VideoPrdbId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        // All of them, however many a page named: the expiry that follows drops
+        // what nothing is interested in, and the feed does not come back to it.
+        var outstanding = await context.Routines
+            .Where(row => UserPreviewReadRoutine.Names.Contains(row.Name))
+            .Select(row => row.Target)
+            .ToHashSetAsync(cancellationToken);
+        named.RemoveAll(videoPrdbId => outstanding.Contains(Target(videoPrdbId)));
+
+        foreach (var videoPrdbId in named)
+        {
+            await AskAsync(videoPrdbId, UserPreviewDemand.Card, cancellationToken);
+        }
+
+        return named.Count;
+    }
+
+    /// <summary>
+    /// The user preview that stands in on a card for the picture prdb does not
+    /// publish, or null where the Video has its own or nobody made one.
+    /// </summary>
+    /// <remarks>
+    /// Only ever a single picture. A sprite sheet is a grid of a hundred tiny
+    /// ones, and a card is not where it is read.
+    /// </remarks>
+    public async Task<UserPreviewRow?> StandInAsync(long videoId, CancellationToken cancellationToken)
+    {
+        var pictures = ChosenImages.Alive(context);
+
+        var videoPrdbId = await context.CatalogueVideos
+            .Where(video => video.Id == videoId && !pictures.Any(image => image.VideoId == video.Id))
+            .Select(video => (Guid?)video.PrdbId)
+            .SingleOrDefaultAsync(cancellationToken);
+
+        return videoPrdbId is { } id
+            ? (await OfAsync(id, cancellationToken)).FirstOrDefault(row => UserPreviewAsset.IsSingle(row.Kind))
+            : null;
+    }
+
     /// <summary>Records that prdb has answered for this Video, whatever it said.</summary>
-    public Task ReadAsync(Guid videoPrdbId, CancellationToken cancellationToken) =>
+    /// <param name="askedAt">
+    /// When the question was put, because a picture the feed reports while the
+    /// answer is on its way may not be in it.
+    /// </param>
+    public Task ReadAsync(Guid videoPrdbId, DateTimeOffset askedAt, CancellationToken cancellationToken) =>
         context.UserPreviewInterests
             .Where(row => row.VideoPrdbId == videoPrdbId)
             .ExecuteUpdateAsync(
-                row => row.SetProperty(interest => interest.LastReadAt, time.GetUtcNow()),
+                row => row.SetProperty(interest => interest.LastReadAt, askedAt),
                 cancellationToken);
 
     /// <summary>
@@ -152,14 +239,25 @@ public sealed class UserPreviews(FabDbContext context, TimeProvider time)
     /// feed due (ADR 0032).
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// A Video without a picture of its own is a reason too, because the feed is
+    /// the only thing that says when somebody has made one (ADR 0075).
+    /// </para>
     /// Rows without an interest count too. An interest that has just expired
     /// leaves previews behind for exactly one pass, and that pass is the one
     /// that removes them — a work set that stopped being not-empty one step too
     /// early would leave them forever.
     /// </remarks>
-    public async Task<bool> AnythingFollowedAsync(CancellationToken cancellationToken) =>
-        await context.UserPreviewInterests.AnyAsync(cancellationToken)
-        || await context.UserPreviews.AnyAsync(cancellationToken);
+    public async Task<bool> AnythingFollowedAsync(CancellationToken cancellationToken)
+    {
+        var pictures = ChosenImages.Alive(context);
+
+        return await context.UserPreviewInterests.AnyAsync(cancellationToken)
+            || await context.UserPreviews.AnyAsync(cancellationToken)
+            || await context.CatalogueVideos.AnyAsync(
+                video => video.Available && !pictures.Any(image => image.VideoId == video.Id),
+                cancellationToken);
+    }
 
     /// <summary>
     /// Drops the interest nothing has touched for
@@ -177,7 +275,8 @@ public sealed class UserPreviews(FabDbContext context, TimeProvider time)
     /// File goes on being a filed Video File, and the bindings read for it are
     /// what ADR 0062 names a later arrival from — including a withdrawal, which
     /// has to reach them for as long as the file is there. What expires is a
-    /// browse: somebody looked at a Video three months ago.
+    /// browse: somebody looked at a Video three months ago. A picture still
+    /// being served is being looked at, whatever started the interest.
     /// </para>
     /// </remarks>
     public async Task<int> ExpireAsync(CancellationToken cancellationToken)
@@ -187,7 +286,9 @@ public sealed class UserPreviews(FabDbContext context, TimeProvider time)
         var stale = time.GetUtcNow() - UserPreviewContract.InterestExpiry;
 
         var expiring = await context.UserPreviewInterests
-            .Where(row => !row.ForTheLibrary && row.TouchedAt < stale)
+            .Where(row => !row.ForTheLibrary && row.TouchedAt < stale
+                && !context.UserPreviews.Any(preview =>
+                    preview.VideoPrdbId == row.VideoPrdbId && preview.LastServedAt >= stale))
             .OrderBy(row => row.TouchedAt)
             .Take(ABatch)
             .Select(row => row.VideoPrdbId)
@@ -203,11 +304,15 @@ public sealed class UserPreviews(FabDbContext context, TimeProvider time)
         // Everything left over: previews of a Video nothing is interested in
         // any more, and previews the feed brought for a Video whose interest
         // went while the page was in flight. The bytes are found by the sweep,
-        // which reads the disk rather than the table.
+        // which reads the disk rather than the table. What the feed brought
+        // within the day stays: its Video may not be here yet, or may have come
+        // after this pass looked for it.
+        var awaitedSince = time.GetUtcNow() - UserPreviewContract.AwaitedVideo;
         var orphans = await context.UserPreviews
             .Where(row => row.VideoPrdbId == null
                 || !context.UserPreviewInterests.Any(interest =>
-                    interest.VideoPrdbId == row.VideoPrdbId))
+                    interest.VideoPrdbId == row.VideoPrdbId)
+                && (row.Deleted || row.ReportedAt == null || row.ReportedAt < awaitedSince))
             .OrderBy(row => row.Id)
             .Take(ABatch)
             .Select(row => row.Id)
@@ -242,6 +347,13 @@ public enum UserPreviewDemand
     /// arrival of the same Video nameable without asking prdb again.
     /// </summary>
     Library,
+
+    /// <summary>
+    /// The change feed named a picture of a Video prdb publishes none for, and
+    /// a card has nothing else to show (ADR 0075). Background work like the
+    /// Library's, in the same lane.
+    /// </summary>
+    Card,
 }
 
 /// <summary>What became of an ask.</summary>

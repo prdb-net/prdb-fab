@@ -63,6 +63,8 @@ public sealed class VideoDetails(FabDbContext context, CatalogueRows catalogue, 
             context.CatalogueVideos.Add(video);
         }
 
+        var before = (video.Available, video.NormalisedTitle, video.SiteId, video.ReleaseDate);
+
         video.ChangesBaselineAt = baseline;
         video.Available = true;
         video.DeletedAtUtc = null;
@@ -113,6 +115,14 @@ public sealed class VideoDetails(FabDbContext context, CatalogueRows catalogue, 
             video.SiteId = await catalogue.SiteDetailAsync(detail.Site, detail.UpdatedAtUtc, cancellationToken);
         }
         else video.SiteId = null;
+
+        // ADR 0074: prdb names a Release by its Site, its day and its title, so
+        // any of the three being new may name one it could only place at the
+        // Site until now. So may a Video prdb had taken away.
+        if (video.SiteId is not null && before != (true, video.NormalisedTitle, video.SiteId, video.ReleaseDate))
+        {
+            video.SiteReleasesDueSince = time.GetUtcNow();
+        }
 
         await context.SaveChangesAsync(cancellationToken);
 

@@ -208,6 +208,34 @@ public sealed class UserPreviewRouteTests
         Assert.Empty(tiles.Tiles);
     }
 
+    /// <summary>
+    /// The card's fallback has an address of its own, and its answer is never
+    /// remembered longer than any other user preview's (ADR 0075).
+    /// </summary>
+    [Fact]
+    public async Task A_cards_stand_in_is_kept_for_minutes_whether_there_is_one_or_not()
+    {
+        await using var application = new FabApplication();
+
+        using var client = await application.SignedInClientAsync();
+
+        var video = await SeedAsync(application);
+        long local;
+        await using (var scope = application.Services.CreateAsyncScope())
+        {
+            local = await scope.ServiceProvider.GetRequiredService<FabDbContext>().CatalogueVideos
+                .Where(row => row.PrdbId == video).Select(row => row.Id)
+                .SingleAsync(TestContext.Current.CancellationToken);
+        }
+
+        using var answer = await client.GetAsync(
+            $"/api/artwork/{local}/stand-in", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NoContent, answer.StatusCode);
+        Assert.Equal(TimeSpan.FromMinutes(5), answer.Headers.CacheControl!.MaxAge);
+        Assert.Equal(0, await InterestsAsync(application));
+    }
+
     private sealed record Strip(bool Usable, IReadOnlyList<object> Tiles, bool Coming);
 
     private sealed record Answer(IReadOnlyList<Card> UserPreviews, bool UserPreviewsComing);

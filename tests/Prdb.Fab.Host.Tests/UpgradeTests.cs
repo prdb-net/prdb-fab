@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
+using Prdb.Fab.Core.Catalogue;
 using Prdb.Fab.Infrastructure.Persistence;
 
 using Xunit;
@@ -58,5 +59,37 @@ public sealed class UpgradeTests
 
         command.CommandText = "SELECT DeleteLeftovers FROM installation;";
         Assert.Equal(1L, await command.ExecuteScalarAsync(TestContext.Current.CancellationToken));
+    }
+    /// <summary>
+    /// ADR 0075 goes back over the last week of user previews once, and only
+    /// ever backwards: a position older than that still has withdrawals ahead
+    /// of it.
+    /// </summary>
+    [Theory]
+    [InlineData(-1, -7)]
+    [InlineData(-20, -20)]
+    public async Task The_preview_feed_goes_back_a_week_and_never_forwards(int stoodAt, int standsAt)
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(), "prdb-fab-host-tests", Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(directory);
+
+        await using var context = new FabDbContext(new DbContextOptionsBuilder<FabDbContext>()
+            .UseSqlite(new FabDatabaseLocation(directory).ConnectionString).Options);
+        var migrator = context.Database.GetService<IMigrator>();
+        await migrator.MigrateAsync("UnmatchedFiles", TestContext.Current.CancellationToken);
+
+        var now = DateTimeOffset.UtcNow;
+        context.FeedCursors.Add(new FeedCursorRow
+        {
+            Feed = Feed.VideoUserImages,
+            Cursor = FeedPosition.MidWalkAt(now.AddDays(stoodAt), Guid.NewGuid()).Stored,
+        });
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await migrator.MigrateAsync(targetMigration: null, TestContext.Current.CancellationToken);
+
+        var cursor = await context.FeedCursors.AsNoTracking().Select(row => row.Cursor)
+            .SingleAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(now.AddDays(standsAt), FeedPosition.Read(cursor)!.At, TimeSpan.FromMinutes(5));
     }
 }

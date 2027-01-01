@@ -32,7 +32,7 @@ namespace Prdb.Fab.Infrastructure.Sync;
 /// <para>
 /// <strong>It discards what it cannot place.</strong> A page names rows for
 /// Videos nothing here is interested in, and those are dropped without a row and
-/// without a byte. See <see cref="UserPreviewWrites.ChangesAsync"/>.
+/// without a byte, unless the picture is one a card is missing (ADR 0075). See <see cref="UserPreviewWrites.ChangesAsync"/>.
 /// </para>
 /// </remarks>
 public sealed class UserPreviewFeed(
@@ -93,10 +93,10 @@ public sealed class UserPreviewFeed(
 /// </para>
 /// <para>
 /// <strong>It is a routine with a work set (ADR 0032)</strong>, which is why
-/// <see cref="IdleProfile.RequestsAnHour"/> does not move: an installation
-/// whose owner has never opened a Preview and filed nothing makes no request
-/// here at all, and the idle profile is what the schedule costs with nothing to
-/// do.
+/// <see cref="IdleProfile.RequestsAnHour"/> does not move. Since ADR 0075 a
+/// Video without a picture is in that set, so an installation with a Catalogue
+/// turns it every hour; <see cref="IdleProfile.ScheduledRequestsAnHour"/>
+/// reserves that request and always has.
 /// </para>
 /// <para>
 /// The expiry runs here rather than in a routine of its own, because it is the
@@ -125,6 +125,13 @@ public sealed class UserPreviewFeedRoutine(
 
     protected override async Task ReachedAsync(FeedPosition position, FeedPage page, CancellationToken cancellationToken)
     {
+        var named = await previews.DiscoverAsync(cancellationToken);
+
+        if (named > 0)
+        {
+            logger.LogInformation("Asking for the user previews of {Count} Video(s) with no picture of their own.", named);
+        }
+
         var expired = await previews.ExpireAsync(cancellationToken);
 
         if (expired > 0)
