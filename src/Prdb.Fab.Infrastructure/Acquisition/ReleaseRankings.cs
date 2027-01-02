@@ -71,12 +71,14 @@ public sealed class ReleaseRankings(FabDbContext context, TimeProvider time)
     /// Which Videos can start another Download right now, in one bounded read
     /// for a catalogue page. This is the card-sized view of the same ranking
     /// and retry budget used by <see cref="ForVideoAsync"/> and by submission.
+    /// Each comes with its Best Available Quality (ADR 0077), which is null
+    /// when no usable Release names one.
     /// </summary>
-    public async Task<IReadOnlySet<Guid>> ReadyVideosAsync(
+    public async Task<IReadOnlyDictionary<Guid, PreferredDownloadQuality?>> ReadyVideosAsync(
         IReadOnlyCollection<Guid> videoIds,
         CancellationToken cancellationToken = default)
     {
-        if (videoIds.Count == 0) return new HashSet<Guid>();
+        if (videoIds.Count == 0) return new Dictionary<Guid, PreferredDownloadQuality?>();
 
         var videos = await context.CatalogueVideos
             .AsNoTracking()
@@ -89,14 +91,16 @@ public sealed class ReleaseRankings(FabDbContext context, TimeProvider time)
             .Where(row => row.VideoId.HasValue
                 && localIds.Contains(row.VideoId.Value)
                 && row.IdentificationState == IdentificationState.Matched)
-            // Read only eligibility inputs. A card needs no order, Indexer
-            // details, identification payload or other Release metadata.
+            // Read only eligibility inputs and the name a Quality is read from.
+            // A card needs no order, Indexer details, identification payload or
+            // other Release metadata.
             .Select(row => new ReleaseRow
             {
                 Id = row.Id,
                 VideoId = row.VideoId,
                 IndexerId = row.IndexerId,
                 DerivedReleaseId = row.DerivedReleaseId,
+                Title = row.Title,
                 Confidence = row.Confidence,
                 Password = row.Password,
                 DownloadUrl = row.DownloadUrl,
@@ -113,17 +117,19 @@ public sealed class ReleaseRankings(FabDbContext context, TimeProvider time)
 
         var releasesByVideo = releases.ToLookup(row => row.VideoId!.Value);
         var downloadsByVideo = downloads.ToLookup(row => row.VideoId);
-        var ready = new HashSet<Guid>();
+        var ready = new Dictionary<Guid, PreferredDownloadQuality?>();
         foreach (var video in videos)
         {
+            if (downloadsByVideo[video.PrdbId].Count() >= budget) continue;
+
             var consumed = downloadsByVideo[video.PrdbId]
                 .Select(row => Key(row.IndexerId, row.DerivedReleaseId))
                 .ToHashSet(StringComparer.Ordinal);
-            if (downloadsByVideo[video.PrdbId].Count() < budget
-                && ReleaseRanking.HasUsableRelease(Rankable(releasesByVideo[video.Id], consumed)))
-            {
-                ready.Add(video.PrdbId);
-            }
+            var usable = releasesByVideo[video.Id]
+                .Where(row => ReleaseRanking.IsUsable(Rankable(row, consumed)))
+                .Select(row => row.Title)
+                .ToArray();
+            if (usable.Length > 0) ready.Add(video.PrdbId, PreferredReleaseSelection.HighestNamed(usable));
         }
 
         return ready;
@@ -132,21 +138,18 @@ public sealed class ReleaseRankings(FabDbContext context, TimeProvider time)
     private static ReleaseRankingResult Rank(
         IEnumerable<ReleaseRow> releases,
         IReadOnlySet<string> consumedKeys) =>
-        ReleaseRanking.Order(Rankable(releases, consumedKeys));
+        ReleaseRanking.Order(releases.Select(row => Rankable(row, consumedKeys)));
 
-    private static IEnumerable<RankableRelease> Rankable(
-        IEnumerable<ReleaseRow> releases,
-        IReadOnlySet<string> consumedKeys) =>
-        releases.Select(row => new RankableRelease(
-            row.Id,
-            row.IndexerId,
-            row.DerivedReleaseId,
-            row.Size,
-            row.Confidence,
-            row.Indexer?.Rank ?? int.MaxValue,
-            row.Password is not null && row.Password != "0",
-            consumedKeys.Contains(Key(row.IndexerId, row.DerivedReleaseId)),
-            !string.IsNullOrWhiteSpace(row.DownloadUrl)));
+    private static RankableRelease Rankable(ReleaseRow row, IReadOnlySet<string> consumedKeys) => new(
+        row.Id,
+        row.IndexerId,
+        row.DerivedReleaseId,
+        row.Size,
+        row.Confidence,
+        row.Indexer?.Rank ?? int.MaxValue,
+        row.Password is not null && row.Password != "0",
+        consumedKeys.Contains(Key(row.IndexerId, row.DerivedReleaseId)),
+        !string.IsNullOrWhiteSpace(row.DownloadUrl));
 
     private static ReleaseChoice Choice(ReleaseRow row, int? position, ReleaseExclusion? exclusion) => new(
         row.Id,

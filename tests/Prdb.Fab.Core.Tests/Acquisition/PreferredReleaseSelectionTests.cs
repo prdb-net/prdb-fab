@@ -100,5 +100,17 @@ public sealed class PreferredReleaseSelectionTests
         Assert.Null(PreferredReleaseSelection.QualityOf(title));
     }
 
+    [Theory]
+    [InlineData(PreferredDownloadQuality.P2160, "video.720p.web", "video.4K.web", "video.1080p.web")]
+    [InlineData(PreferredDownloadQuality.P480, "unlabelled", "video.480p.web")]
+    [InlineData(null, "unlabelled", "release-1080")]
+    [InlineData(null)]
+    public void The_highest_named_quality_ignores_names_without_one(
+        PreferredDownloadQuality? expected,
+        params string[] titles)
+    {
+        Assert.Equal(expected, PreferredReleaseSelection.HighestNamed(titles));
+    }
+
     private sealed record Release(string Title, int Rank);
 }

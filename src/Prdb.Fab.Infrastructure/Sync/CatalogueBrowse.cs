@@ -856,11 +856,21 @@ public sealed partial class CatalogueBrowse(
         };
     }
 
-    /// <summary>A bounded, local refresh for cards already on screen. No ranking or Catalogue count.</summary>
+    /// <summary>A bounded, local refresh for cards already on screen. No Catalogue count.</summary>
     public async Task<IReadOnlyList<VideoActivity>> ActivityAsync(
         Guid[] ids,
         CancellationToken cancellationToken)
     {
+        // The action and the Quality beside it are one answer. Refreshing only
+        // the mark would let it offer what the button does not.
+        var ready = await rankings.ReadyVideosAsync(ids, cancellationToken);
+        var matched = await context.Releases
+            .Where(row => row.VideoId.HasValue
+                && ids.Contains(row.Video!.PrdbId)
+                && row.IdentificationState == IdentificationState.Matched)
+            .Select(row => row.Video!.PrdbId)
+            .Distinct()
+            .ToHashSetAsync(cancellationToken);
         var downloads = await ActiveDownloads.ForVideosAsync(context, progress, ids, cancellationToken);
         // A manual Download also records Wanted intent. Refresh the bookmark
         // and any pending write with the badges, without re-reading the grid.
@@ -889,7 +899,14 @@ public sealed partial class CatalogueBrowse(
             return new VideoActivity(id, wantedSet.Contains(id),
                 wantedWrites.TryGetValue(id, out var write) && !write.Blocked, write?.LastFailure,
                 qualities.GetValueOrDefault(id, []),
-                download?.Id, download?.State, download?.SubmissionState, download?.Percent, download?.Problem);
+                download?.Id, download?.State, download?.SubmissionState, download?.Percent, download?.Problem,
+                ready.ContainsKey(id),
+                ready.ContainsKey(id)
+                    ? VideoAvailability.Ready
+                    : matched.Contains(id)
+                        ? VideoAvailability.ReleasesNeedInspection
+                        : VideoAvailability.NoIdentifiedRelease,
+                PreferredReleaseSelection.LabelOf(ready.GetValueOrDefault(id)));
         })];
     }
 
@@ -898,18 +915,9 @@ public sealed partial class CatalogueBrowse(
         CancellationToken cancellationToken)
     {
         var ids = videos.Select(video => video.PrdbId).ToArray();
-        var ready = await rankings.ReadyVideosAsync(ids, cancellationToken);
         var localIds = videos.Select(video => video.Id).ToArray();
         var credits = await CardCreditsAsync(context, localIds, cancellationToken);
         var activity = (await ActivityAsync(ids, cancellationToken)).ToDictionary(row => row.PrdbId);
-        var matched = await context.Releases
-            .Where(row => row.VideoId.HasValue
-                && localIds.Contains(row.VideoId.Value)
-                && row.IdentificationState == IdentificationState.Matched)
-            .Select(row => row.VideoId!.Value)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-        var matchedSet = matched.ToHashSet();
         var states = await context.CatalogueVideos.Where(v => ids.Contains(v.PrdbId))
             .Select(v => new
             {
@@ -922,17 +930,13 @@ public sealed partial class CatalogueBrowse(
 
         return [.. videos.Select(video => video with
         {
-            DownloadReady = ready.Contains(video.PrdbId),
+            DownloadReady = activity[video.PrdbId].DownloadReady,
             Wanted = activity[video.PrdbId].Wanted,
             WantedSyncPending = activity[video.PrdbId].WantedSyncPending,
             WantedSyncFailure = activity[video.PrdbId].WantedSyncFailure,
             Outstanding = activity[video.PrdbId].ActiveDownloadState == DownloadState.Outstanding,
             HeldQualities = activity[video.PrdbId].HeldQualities,
-            Availability = ready.Contains(video.PrdbId)
-                ? VideoAvailability.Ready
-                : matchedSet.Contains(video.Id)
-                    ? VideoAvailability.ReleasesNeedInspection
-                    : VideoAvailability.NoIdentifiedRelease,
+            Availability = activity[video.PrdbId].Availability,
             CatalogueNotice = states.TryGetValue(video.PrdbId, out var state) ? CatalogueAvailability.Notice(state.Available, state.MergedIntoId) : null,
             SiteIgnored = video.SitePrdbId is { } siteId && ignoredSites.Contains(siteId),
             ActiveDownloadId = activity[video.PrdbId].ActiveDownloadId,
@@ -940,6 +944,7 @@ public sealed partial class CatalogueBrowse(
             ActiveSubmissionState = activity[video.PrdbId].ActiveSubmissionState,
             DownloadPercent = activity[video.PrdbId].DownloadPercent,
             DownloadProblem = activity[video.PrdbId].DownloadProblem,
+            BestAvailableQuality = activity[video.PrdbId].BestAvailableQuality,
             DurationMs = state?.DurationMs,
             CreatedAtUtc = state?.CreatedAtUtc == default(DateTimeOffset) ? null : state?.CreatedAtUtc,
             Platform = state?.Platform,
@@ -993,6 +998,11 @@ public sealed partial class CatalogueBrowse(
 /// ADR 0031's Consensus Runtime, or null while prdb has none. It is about the
 /// Video and not about any file, held or offered.
 /// </param>
+/// <param name="BestAvailableQuality">
+/// ADR 0077's highest Quality named by a Release that could be downloaded now,
+/// whatever the Preferred Download Quality allows. Null when there is no such
+/// Release or none of them names a Quality.
+/// </param>
 public sealed record VideoCard(
     long Id,
     Guid PrdbId,
@@ -1017,7 +1027,8 @@ public sealed record VideoCard(
     DownloadProblem? DownloadProblem = null,
     DateTimeOffset? CreatedAtUtc = null,
     string? Platform = null,
-    IReadOnlyList<PreviewActor>? Actors = null);
+    IReadOnlyList<PreviewActor>? Actors = null,
+    string? BestAvailableQuality = null);
 
 public sealed record VideoActivity(
     Guid PrdbId,
@@ -1029,7 +1040,10 @@ public sealed record VideoActivity(
     DownloadState? ActiveDownloadState,
     DownloadSubmissionState? ActiveSubmissionState,
     int? DownloadPercent,
-    DownloadProblem? DownloadProblem);
+    DownloadProblem? DownloadProblem,
+    bool DownloadReady,
+    VideoAvailability Availability,
+    string? BestAvailableQuality);
 
 public enum VideoAvailability
 {

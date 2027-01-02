@@ -33,8 +33,7 @@ public sealed record ReleaseRankingResult(
 /// <summary>ADR 0008's fixed, title-free and total ordering.</summary>
 public static class ReleaseRanking
 {
-    public static bool HasUsableRelease(IEnumerable<RankableRelease> releases) =>
-        releases.Any(release => ExclusionOf(release) is null);
+    public static bool IsUsable(RankableRelease release) => ExclusionOf(release) is null;
 
     public static ReleaseRankingResult Order(IEnumerable<RankableRelease> releases)
     {

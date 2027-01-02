@@ -99,6 +99,16 @@ and how many others you have. If another version is on its way, both marks
 stay visible. To request a specific alternative, open the card menu and
 choose **Find another Release**.
 
+The label with the download arrow at the bottom left of a picture is the best
+Quality you can download now: **SD** is 480p, **HD** is 720p or 1080p and
+**UHD** is 2160p. fab reads it from the names of the matched Releases, so it is
+a claim until the file has arrived and been measured. Without a label, no
+Release can be downloaded or none of their names says. The label ignores your
+Preferred Download Quality, and **Download** still keeps to it: a card can
+say **UHD** while the button fetches 1080p. Choose **View Releases** to take
+the higher one. While a Download is running its progress takes this place. The
+Library shows only what you hold.
+
 When SABnzbd reports a percentage, you can see it on the picture, in
 Preview, on the Dashboard and in Downloads. A full 100% still means the
 file may need processing. Open the

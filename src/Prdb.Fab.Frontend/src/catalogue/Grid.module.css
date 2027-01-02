@@ -113,7 +113,7 @@
   position: absolute;
 }
 
-.held, .downloading, .runtime {
+.held, .downloading, .offer, .runtime {
   align-items: center;
   background: var(--overlay);
   border-radius: 5px;
@@ -141,6 +141,14 @@
   grid-area: 2 / 1;
 }
 .downloading[data-unknown='true'] { background: var(--surface); color: var(--warn-text); }
+.offer {
+  box-shadow: inset 0 0 0 1px #ffffff2b, 0 1px 3px #0002;
+  font-size: .75rem;
+  font-weight: 750;
+  grid-area: 2 / 1;
+  letter-spacing: .035em;
+  line-height: 1.25;
+}
 .runtime { grid-area: 2 / 2; justify-self: end; }
 .progress {
   background: #0e111799;
@@ -260,7 +268,9 @@
 .cardActions { margin-top: auto; padding: 0 .8125rem .8125rem; }
 @container card (max-width: 15.5rem) {
   .facts { --offset: .375rem; font-size: .65625rem; }
-  .held, .downloading, .runtime { padding: .1875rem .3125rem; }
+  .held, .downloading, .offer, .runtime { padding: .1875rem .3125rem; }
+  .offer { font-size: .71875rem; }
+  .offer svg { height: .75rem; width: .75rem; }
   .downloadName { clip-path: inset(50%); position: absolute; width: 1px; height: 1px; overflow: hidden; }
 }
 @container card (max-width: 14.125rem) {
@@ -273,6 +283,7 @@
 @container card (max-width: 12.25rem) {
   .heldLabel { clip-path: inset(50%); position: absolute; width: 1px; height: 1px; overflow: hidden; }
   .facts { font-size: .625rem; }
+  .offer { font-size: .6875rem; }
   .downloading:not(:has(.downloadName)) svg { display: none; }
 }
 @container card (max-width: 11.4375rem) {

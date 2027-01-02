@@ -146,6 +146,9 @@ export function useGridActivity(items: readonly unknown[]) {
       activeSubmissionState: video.activeSubmissionState ?? null,
       downloadPercent: video.downloadPercent ?? null,
       downloadProblem: video.downloadProblem ?? null,
+      downloadReady: video.downloadReady ?? false,
+      availability: video.availability ?? 'NoIdentifiedRelease',
+      bestAvailableQuality: video.bestAvailableQuality ?? null,
     }))
   }, [cache])
   return { grid, states, mark }

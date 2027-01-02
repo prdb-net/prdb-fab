@@ -105,7 +105,7 @@ public sealed class AcquisitionTests
         {
             var ready = await scope.ServiceProvider.GetRequiredService<ReleaseRankings>()
                 .ReadyVideosAsync([seeded.VideoId], TestContext.Current.CancellationToken);
-            Assert.Contains(seeded.VideoId, ready);
+            Assert.Contains(seeded.VideoId, ready.Keys);
         }
 
         await using (var scope = database.Scope())
@@ -120,7 +120,7 @@ public sealed class AcquisitionTests
         {
             var ready = await scope.ServiceProvider.GetRequiredService<ReleaseRankings>()
                 .ReadyVideosAsync([seeded.VideoId], TestContext.Current.CancellationToken);
-            Assert.DoesNotContain(seeded.VideoId, ready);
+            Assert.DoesNotContain(seeded.VideoId, ready.Keys);
         }
     }
 
@@ -155,9 +155,62 @@ public sealed class AcquisitionTests
         var rankings = reading.ServiceProvider.GetRequiredService<ReleaseRankings>();
         var ready = await rankings.ReadyVideosAsync([seeded.VideoId, Guid.NewGuid()], TestContext.Current.CancellationToken);
         var full = await rankings.ForVideoAsync(seeded.VideoId, false, TestContext.Current.CancellationToken);
-        Assert.Equal(expected, ready.Contains(seeded.VideoId));
+        Assert.Equal(expected, ready.ContainsKey(seeded.VideoId));
         Assert.Equal(expected ? 1 : 0, ready.Count);
         Assert.Equal(expected, full!.Ranked.Count > 0);
+    }
+
+    [Fact]
+    public async Task A_card_names_the_best_quality_still_available_whatever_the_preferred_ceiling()
+    {
+        await using var database = await TestDatabase.CreateAsync(also: services => services.AddScoped<FeedCursors>().AddScoped<CatalogueBrowse>());
+        var seeded = await SeedAsync(database);
+        var token = TestContext.Current.CancellationToken;
+
+        await using (var scope = database.Scope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            (await context.Installation.SingleAsync(token)).PreferredDownloadQuality = PreferredDownloadQuality.P720;
+            context.Releases.AddRange(
+                Release(seeded, "video.480p", 1000, IdentificationConfidence.Exact),
+                Release(seeded, "video.1080p", 2000, IdentificationConfidence.Probable),
+                Release(seeded, "unlabelled", 9000, IdentificationConfidence.Exact),
+                Release(seeded, "video.2160p.locked", 8000, IdentificationConfidence.Exact, password: "1"),
+                Release(seeded, "video.2160p.partial", 8000, IdentificationConfidence.Partial));
+            await context.SaveChangesAsync(token);
+        }
+
+        // Each Release that is fetched is consumed, so the next best is named
+        // on the same poll that refreshes the other marks.
+        await ExpectAsync("1080p");
+        await ConsumeAsync("video.1080p");
+        await ExpectAsync("480p");
+        await ConsumeAsync("video.480p");
+        await ExpectAsync(null, ready: true);
+        await ConsumeAsync("unlabelled");
+        await ExpectAsync(null, ready: false);
+
+        async Task ConsumeAsync(string identity)
+        {
+            await using var scope = database.Scope();
+            var context = scope.ServiceProvider.GetRequiredService<FabDbContext>();
+            context.Downloads.Add(Download(database, seeded.VideoId, seeded.IndexerId, identity));
+            await context.SaveChangesAsync(token);
+        }
+
+        async Task ExpectAsync(string? expected, bool ready = true)
+        {
+            await using var scope = database.Scope();
+            var browse = scope.ServiceProvider.GetRequiredService<CatalogueBrowse>();
+            var refreshed = Assert.Single(await browse.ActivityAsync([seeded.VideoId], token));
+            Assert.Equal(expected, refreshed.BestAvailableQuality);
+            Assert.Equal(ready, refreshed.DownloadReady);
+            Assert.Equal(ready ? VideoAvailability.Ready : VideoAvailability.ReleasesNeedInspection, refreshed.Availability);
+            var card = Assert.Single((await browse.WhatsNewAsync(1, token)).Videos);
+            Assert.Equal(expected, card.BestAvailableQuality);
+            Assert.Equal(refreshed.DownloadReady, card.DownloadReady);
+            Assert.Equal(refreshed.Availability, card.Availability);
+        }
     }
 
     [Fact]

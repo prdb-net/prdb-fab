@@ -313,14 +313,7 @@ public sealed record ReleaseViewRow(
     AutomationDecisionReason? AutomaticDecisionReason)
 {
     // Use the same name tags as single-click selection. Filing measures the file separately.
-    public string? QualityHint => PreferredReleaseSelection.QualityOf(Title) switch
-    {
-        PreferredDownloadQuality.P2160 => "2160p",
-        PreferredDownloadQuality.P1080 => "1080p",
-        PreferredDownloadQuality.P720 => "720p",
-        PreferredDownloadQuality.P480 => "480p",
-        _ => null,
-    };
+    public string? QualityHint => PreferredReleaseSelection.LabelOf(PreferredReleaseSelection.QualityOf(Title));
 }
 
 public sealed record ReleasePage(

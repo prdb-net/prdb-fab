@@ -19,6 +19,23 @@ before changing the tag — the backup file is deliberately not the whole of it.
 
 ## [Unreleased]
 
+## [0.34.0] - 2027-01-02
+
+### Added
+
+- A video's picture now shows the best quality you can download: **SD** for
+  480p, **HD** for 720p or 1080p and **UHD** for 2160p. You see it in What's
+  new, Search, Wanted and on Site and Actor pages, next to the quality you
+  already hold. It is read from the release names and shows the highest one on
+  offer, even above your preferred download quality. Videos whose releases name
+  no quality have no label.
+
+### Fixed
+
+- The button on a card now keeps up while the page stays open. **Download**
+  appears once a release has been matched and goes away when the last one has
+  been used up. Until now this needed a reload.
+
 ## [0.33.0] - 2027-01-01
 
 ### Added
