@@ -75,7 +75,7 @@ public sealed class DownloadRetryRoutine(
             // Asked a page at a time, so Videos whose Releases may not be used
             // cannot fill the batch and hold up a newer one.
             var ready = await rankings.ReadyVideosAsync(chunk, cancellationToken);
-            foreach (var videoId in chunk.Where(ready.Contains))
+            foreach (var videoId in chunk.Where(ready.ContainsKey))
             {
                 var verdict = await personDownloads.RetryNextAsync(videoId, cancellationToken);
                 if (verdict?.Outcome == DownloadOutcome.ConnectionProblem) return RunResult.Failed(verdict.Detail);

@@ -82,7 +82,7 @@ export function LibraryGrid({
             prdbId={entry.id}
             problem={<DownloadProblemLink problem={(states.get(entry.id) ?? entry).downloadProblem} returnTo={location.pathname + location.search} title={entry.title} />}
             runtime={describeRuntime(entry.runtimeSeconds)}
-            status={statusOf(states.get(entry.id) ?? { ...entry, heldQualities: entry.qualities }, true)}
+            status={statusOf({ ...(states.get(entry.id) ?? { ...entry, heldQualities: entry.qualities }), bestAvailableQuality: null }, true)}
             title={entry.title}
             to={withReturn(`/library/${entry.id}`, location.pathname + location.search)}
           />
@@ -438,11 +438,15 @@ export function ArtworkFallback({ title, label, className = styles.absent }: { t
   )
 }
 
-/** A second Quality may be on its way while the first is already held. */
-function statusOf(video: DownloadStatus & Pick<VideoCard, 'heldQualities'>, library = false): ReactNode {
+/**
+ * A second Quality may be on its way while the first is already held. What could
+ * be downloaded shares its corner with what is being downloaded, and gives way.
+ */
+function statusOf(video: DownloadStatus & Pick<VideoCard, 'heldQualities' | 'bestAvailableQuality'>, library = false): ReactNode {
   const held = video.heldQualities ?? []
   const download = downloadLabel(video)
-  if (!download && !held.length) return null
+  const offer = download ? null : video.bestAvailableQuality
+  if (!download && !held.length && !offer) return null
 
   return (
     <>
@@ -451,6 +455,13 @@ function statusOf(video: DownloadStatus & Pick<VideoCard, 'heldQualities'>, libr
           <Icon name="check" />
           {!library && <span className={styles.heldLabel}>In Library</span>}
           <span className={styles.quality}>{shortQualities(held)}</span>
+        </span>
+      )}
+      {offer && (
+        <span className={styles.offer}>
+          <Icon name="download" />
+          <span className={list.srOnly}>Best available Quality, from Release names: {offer}, </span>
+          {step(offer)}
         </span>
       )}
       {download && (
@@ -487,6 +498,11 @@ function noteOf(video: VideoCard): ReactNode {
 function shortQualities(qualities: readonly string[]): string {
   const [best, ...others] = [...qualities].sort((one, other) => lines(other) - lines(one))
   return others.length > 0 ? `${best} +${others.length}` : best ?? ''
+}
+
+/** The three steps a card tells apart (ADR 0077). Releases has the exact Quality. */
+function step(quality: string): string {
+  return lines(quality) >= 2160 ? 'UHD' : lines(quality) >= 720 ? 'HD' : 'SD'
 }
 
 function lines(quality: string): number {

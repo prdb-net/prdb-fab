@@ -175,6 +175,13 @@ Quality. It is a Release-name hint before downloading, never the measured
 Quality of the arriving file and never an Automation condition.
 _Avoid_: Quality Profile, Target Resolution, Automatic Quality
 
+**Best Available Quality**:
+The highest Quality named by the Releases of a Video that could be downloaded
+now, whatever the Preferred Download Quality allows. A card shortens it to SD,
+HD or UHD. It is a Release-name hint like that one, and absent when no usable
+Release names a Quality.
+_Avoid_: Download Quality, Expected Quality, Source Quality
+
 **Consumed**:
 Said of a release that was fetched for a video, whatever became of it. The
 ranking never offers it for that video again.

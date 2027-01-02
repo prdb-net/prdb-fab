@@ -12109,7 +12109,10 @@
           "activeDownloadState",
           "activeSubmissionState",
           "downloadPercent",
-          "downloadProblem"
+          "downloadProblem",
+          "downloadReady",
+          "availability",
+          "bestAvailableQuality"
         ],
         "type": "object",
         "properties": {
@@ -12179,6 +12182,18 @@
               {
                 "$ref": "#/components/schemas/DownloadProblem"
               }
+            ]
+          },
+          "downloadReady": {
+            "type": "boolean"
+          },
+          "availability": {
+            "$ref": "#/components/schemas/VideoAvailability"
+          },
+          "bestAvailableQuality": {
+            "type": [
+              "null",
+              "string"
             ]
           }
         }
@@ -12357,6 +12372,12 @@
             "items": {
               "$ref": "#/components/schemas/PreviewActor"
             }
+          },
+          "bestAvailableQuality": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

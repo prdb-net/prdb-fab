@@ -184,8 +184,9 @@ public sealed class WhatsNewRouteTests
             };
             context.Indexers.Add(indexer);
             context.Releases.AddRange(
-                Release(videos["Ready"].Id, indexer.Id, "ready", password: null, scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow()),
-                Release(videos["Needs inspection"].Id, indexer.Id, "blocked", password: "1", scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow()));
+                Release(videos["Ready"].Id, indexer.Id, "ready.2160p", password: null, scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow()),
+                Release(videos["Needs inspection"].Id, indexer.Id, "blocked.1080p", password: "1", scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow()),
+                Release(videos["Held"].Id, indexer.Id, "held.720p", password: null, scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow()));
             context.WantedVideos.Add(new WantedVideoRow { VideoId = videos["Held"].Id, SinceAt = Noon });
             context.Downloads.Add(new DownloadRow
             {
@@ -231,6 +232,8 @@ public sealed class WhatsNewRouteTests
         var cards = (await ReadAsync(client, page: 1)).Videos.ToDictionary(card => card.Title);
         Assert.True(cards["Ready"].DownloadReady);
         Assert.Equal("Ready", cards["Ready"].Availability);
+        Assert.Equal("2160p", cards["Ready"].BestAvailableQuality);
+        Assert.Null(cards["Needs inspection"].BestAvailableQuality);
         Assert.Equal("ReleasesNeedInspection", cards["Needs inspection"].Availability);
         Assert.True(cards["Held"].Wanted);
         Assert.True(cards["Held"].Outstanding);
@@ -255,6 +258,7 @@ public sealed class WhatsNewRouteTests
                 Assert.Equal(outstandingDownloadId, held.ActiveDownloadId);
                 Assert.Equal("Unknown", held.ActiveSubmissionState);
                 Assert.Equal(["1080p"], held.HeldQualities);
+                Assert.Equal("720p", held.BestAvailableQuality);
             },
             processing => Assert.Equal("Completed", processing.ActiveDownloadState));
 
@@ -520,10 +524,11 @@ public sealed class WhatsNewRouteTests
         Guid? ActiveDownloadId,
         string? ActiveDownloadState,
         string? ActiveSubmissionState,
-        Problem? DownloadProblem);
+        Problem? DownloadProblem,
+        string? BestAvailableQuality);
 
     private sealed record Activity(Guid PrdbId, bool Wanted, string[] HeldQualities, Guid? ActiveDownloadId,
-        string? ActiveDownloadState, string? ActiveSubmissionState, Problem? DownloadProblem);
+        string? ActiveDownloadState, string? ActiveSubmissionState, Problem? DownloadProblem, string? BestAvailableQuality);
     private sealed record Problem(Guid? DownloadId, string? Cause, Guid? ReviewEntryId, string? Reason);
     private sealed record Review(IReadOnlyList<ReviewFile> Entries);
     private sealed record ReviewFile(Guid Id);

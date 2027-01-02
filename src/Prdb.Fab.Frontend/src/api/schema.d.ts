@@ -1360,6 +1360,9 @@ export interface components {
       activeSubmissionState: null | components["schemas"]["DownloadSubmissionState"]
       downloadPercent: null | number | string
       downloadProblem: null | components["schemas"]["DownloadProblem"]
+      downloadReady: boolean
+      availability: components["schemas"]["VideoAvailability"]
+      bestAvailableQuality: null | string
     }
     VideoAvailability: "Ready" | "ReleasesNeedInspection" | "NoIdentifiedRelease"
     VideoCard: {
@@ -1387,6 +1390,7 @@ export interface components {
       createdAtUtc?: null | string
       platform?: null | string
       actors?: null | components["schemas"]["PreviewActor"][]
+      bestAvailableQuality?: null | string
     }
     VideoChangeProgress: {
       baselineCompletedAt: null | string

@@ -45,6 +45,13 @@ public static partial class PreferredReleaseSelection
         return held.FirstOrDefault(candidate => candidate.Quality is null)?.Release;
     }
 
+    /// <summary>
+    /// The highest Quality any of these Release names claims, or null when none
+    /// carries a recognisable tag. A name without one is left out rather than
+    /// taken for the lowest Quality.
+    /// </summary>
+    public static PreferredDownloadQuality? HighestNamed(IEnumerable<string> titles) => titles.Max(QualityOf);
+
     public static PreferredDownloadQuality? QualityOf(string title)
     {
         if (P2160().IsMatch(title) || FourK().IsMatch(title) || Uhd().IsMatch(title))
@@ -57,6 +64,16 @@ public static partial class PreferredReleaseSelection
         if (P480().IsMatch(title)) return PreferredDownloadQuality.P480;
         return null;
     }
+
+    /// <summary>The name of a hint as a person reads it, in the words a filed Quality uses.</summary>
+    public static string? LabelOf(PreferredDownloadQuality? quality) => quality switch
+    {
+        PreferredDownloadQuality.P2160 => "2160p",
+        PreferredDownloadQuality.P1080 => "1080p",
+        PreferredDownloadQuality.P720 => "720p",
+        PreferredDownloadQuality.P480 => "480p",
+        _ => null,
+    };
 
     private static IEnumerable<PreferredDownloadQuality> AtOrBelow(PreferredDownloadQuality preferred)
     {
